@@ -18,5 +18,5 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    print(f'Backrooms: Low Battery -> http://localhost:{PORT}')
+    print(f'Back Goon -> http://localhost:{PORT}')
     http.server.ThreadingHTTPServer(('', PORT), NoCacheHandler).serve_forever()

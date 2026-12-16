@@ -1,4 +1,4 @@
-# BACKROOMS: LOW BATTERY — game design + module contract
+# BACK GOON — game design + module contract
 
 Browser game, Three.js (via import map, no build step), up to 5 players online.
 Run locally: `python3 -m http.server 8080` in this folder → http://localhost:8080

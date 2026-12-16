@@ -30,7 +30,7 @@ export function runLobby(net, container) {
     function showMenu(error = '', info = '') {
       container.innerHTML = `
         <div class="panel lobby-panel">
-          <h1>BACKROOMS: LOW BATTERY</h1>
+          <h1>BACK GOON</h1>
           <p>One phone. 5 %. Charge it at the outlets, then find the exit.<br>
           The fuller the battery, the angrier <i>they</i> get.</p>
           <label class="lobby-label" for="lobbyName">your name</label>
@@ -76,7 +76,7 @@ export function runLobby(net, container) {
       const link = `${location.origin}${location.pathname}?room=${net.roomCode}`;
       container.innerHTML = `
         <div class="panel lobby-panel">
-          <h1>BACKROOMS: LOW BATTERY</h1>
+          <h1>BACK GOON</h1>
           <div class="room-code-label">room code</div>
           <div class="room-code">${net.roomCode}</div>
           <div class="lobby-row invite">

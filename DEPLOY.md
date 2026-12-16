@@ -1,4 +1,4 @@
-# Putting Backrooms: Low Battery online
+# Putting Back Goon online
 
 ## Networking choice: PeerJS (WebRTC), no server of our own
 
