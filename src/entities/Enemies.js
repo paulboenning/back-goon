@@ -4,11 +4,14 @@
 //
 // AI per enemy (host only): wander → investigate noise → chase on sight/hearing → lose track → search.
 //   blonde: slow, heavy, hears far, remembers long and keeps tracking you around corners for a bit;
-//           a shout ("R") pulls her off almost anyone. Catches on contact.
+//           a shout ("R") pulls her off almost anyone. She ONLY gets you with a charge: when she sees you up
+//           close she stops, cackles (windup), then dashes in a straight line through where you stood (dodgeable).
+//           Between charges she stops and stares when she's right next to you.
 //   anime:  fast; freezes while any player looks at her (yaw cone + line of sight), lunges when
 //           unwatched, and blinks (teleports) closer to her prey when nobody has seen her for a while.
-//   pillow: spawns in flocks of 3, swarms in a ring around its target (prefers the phone holder),
-//           smothers: one pillow alone takes ~2 s of contact to down you, three take well under a second.
+//   pillow: spawns in flocks (TUNING.PILLOW_FLOCK), dies when a thrown phone hits it (hitPillows), swarms in a ring around its target (prefers the phone holder),
+//           doesn't down you outright: each touch is a hit (takeHits()), rules turn hits into health damage.
+// Hiding (vent / locker): every enemy drops you, stops counting you as a watcher (anime too) and walks away.
 import * as THREE from 'three';
 import { createPathfinder } from './pathfinding.js';
 import { BUILDERS, setMaxAnisotropy } from './enemyModels.js';
@@ -29,8 +32,8 @@ export const TUNING = {
             sight: [9, 15], fovCos: -1, hear: [7, 14], memory: [3, 7], track: [0, 1.5],
             phoneBias: 1.7, stride: 0.5, investigateMul: 0.9 },
   PILLOW_FLOCK: 2,            // pillows created per spawn('pillow')
-  SMOTHER_RATE: [0.3, 0.55],   // smother/s per touching pillow; caught at 1
-  SMOTHER_DECAY: 0.7,
+  PILLOW_HIT_CD: 1.4,         // s between hits from the same pillow (it bounces off you after each one)
+  LEAVE_DIST: [14, 26],       // when you hide, enemies near you walk off to somewhere this far away
   ANIME_WATCH_COS: 0.55,      // cos of the half-angle a player must look within to "watch" her (~57°)
   ANIME_WATCH_RANGE: 30,
   ANIME_CREEP_FROM: 0.6,     // above this aggression she creeps even while watched…
@@ -40,6 +43,11 @@ export const TUNING = {
   PHONE_SENSE_RANGE: 36,      // …within this radius at aggression 1
   DISTRACT: { blonde: 3.5, anime: 2, pillow: 2 }, // seconds a noise beats a prey they can see (>3 m away)
   GLOAT: 2.5,                 // seconds an enemy stands over someone it just caught
+  // blonde charge: prey seen within dist (but further than minDist) → stand still + cackle for windup s,
+  // then charge at mul × her chase speed for time s; then cd s before the next one
+  // the dash is locked on a straight line through where you stood + overshoot m, so you can see it and dodge it.
+  // Between charges, closer than stalkDist she stops and stares (she can't grab you without a charge).
+  BLONDE_CHARGE: { dist: 7.5, windup: 1.0, time: 1.9, mul: [1.6, 1.85], cd: [5, 3], overshoot: 4, stalkDist: 3.2 },
 };
 const R = (r, a) => r[0] + (r[1] - r[0]) * a;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -50,7 +58,8 @@ export function createEnemyManager(scene, map, physics) {
   armAudio();
   const pf = createPathfinder(map);
   const list = new Map();
-  const smother = new Map();
+  let hits = []; // pillow hits since the last takeHits(): {playerId, enemyId}
+  const caughtBy = new Map(); // playerId -> type of the enemy that last caught them (host)
   let nextId = 1, clock = 0, lastSnapRef = null, stingerCd = 0;
   const camPos = new THREE.Vector3(), camRight = new THREE.Vector3();
 
@@ -67,7 +76,7 @@ export function createEnemyManager(scene, map, physics) {
       id, type, cfg: TUNING[type], pos: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(), yaw, state: 'wander',
       goal: null, path: [], repathT: Math.random() * 0.5, wanderT: 0,
       targetId: null, lastKnown: { x, z }, lastSeen: -99, searchT: 0, investigate: null, investigateT: 0, distractT: 0,
-      gloatT: 0, unseenT: 0, teleportCd: 8 + Math.random() * 4, progT: 0, progX: x, progZ: z,
+      gloatT: 0, windT: 0, chargeT: 0, chargeCd: 3, chargeTo: null, hitCd: 0, unseenT: 0, teleportCd: 8 + Math.random() * 4, progT: 0, progX: x, progZ: z,
       orbit: id * 2.39996, net: [], rig,
       vis: { x, z, yaw, speed: 0, phase: Math.random() * 6, t: Math.random() * 10, headYaw: 0, headPitch: 0,
              twitch: 0, twitchT: 1, lastSin: 0, prevState: 'wander', fx: 0, sndT: 4 + Math.random() * 8 },
@@ -95,7 +104,7 @@ export function createEnemyManager(scene, map, physics) {
   // is world point (x,z) in some player's view? (yaw cone + line of sight)
   function seenBy(players, x, z, cos, range) {
     for (const p of players) {
-      if (!p.alive && !p.watching) continue;
+      if ((!p.alive && !p.watching) || p.hidden) continue; // from inside a vent you can't pin anyone down
       const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
       if (d > range) continue;
       if (d > 0.4 && (dx * -Math.sin(p.yaw || 0) + dz * -Math.cos(p.yaw || 0)) / d < cos) continue;
@@ -148,7 +157,7 @@ export function createEnemyManager(scene, map, physics) {
     }
     // accelerate towards the wanted velocity
     let ax = dvx - e.vel.x, az = dvz - e.vel.z;
-    const al = Math.hypot(ax, az), maxA = e.cfg.accel * dt;
+    const al = Math.hypot(ax, az), maxA = e.cfg.accel * (e.state === 'charge' ? 4 : 1) * dt; // a charge bursts off the mark
     if (al > maxA) { ax *= maxA / al; az *= maxA / al; }
     e.vel.x += ax; e.vel.z += az;
     e.pos.x += e.vel.x * dt; e.pos.z += e.vel.z * dt;
@@ -171,7 +180,7 @@ export function createEnemyManager(scene, map, physics) {
   // ------------------------------------------------------------------ brain
   function think(e, dt, ctx, players, holder) {
     const c = e.cfg, a = ctx.aggression, t = clock;
-    e.repathT -= dt; e.distractT -= dt; e.searchT -= dt; e.teleportCd -= dt; e.wanderT -= dt; e.investigateT -= dt;
+    e.repathT -= dt; e.distractT -= dt; e.searchT -= dt; e.teleportCd -= dt; e.wanderT -= dt; e.investigateT -= dt; e.hitCd -= dt;
 
     if (e.gloatT > 0) { // stands over its victim, then wanders off
       e.gloatT -= dt; e.state = 'gloat';
@@ -179,10 +188,22 @@ export function createEnemyManager(scene, map, physics) {
       return 0;
     }
 
-    // 0) your prey vanished into a hideout: lose it completely and move on
-    if (e.targetId != null && players.some((p) => p.id === e.targetId && p.hidden)) {
+    // 0) your prey vanished into a hideout (or you're loitering next to someone hidden): forget them and walk away
+    const hid = players.find((p) => p.hidden && (p.id === e.targetId || Math.hypot(p.x - e.pos.x, p.z - e.pos.z) < 6));
+    if (hid && !(e.leaving && e.leaving.id === hid.id)) {
       e.targetId = null; e.lastSeen = -99; e.searchT = 0; e.investigate = null; e.investigateT = 0;
-      e.distractT = 0; e.wanderT = 0; e.goal = null; e.path.length = 0;
+      e.distractT = 0; e.windT = 0; e.chargeT = 0; e.goal = null; e.path.length = 0;
+      e.leaving = { id: hid.id, x: hid.x, z: hid.z };
+      leaveFrom(e, hid.x, hid.z, a);
+    }
+    if (e.leaving) {
+      const lp = players.find((p) => p.id === e.leaving.id);
+      if (!lp || !lp.hidden || Math.hypot(e.leaving.x - e.pos.x, e.leaving.z - e.pos.z) > TUNING.LEAVE_DIST[0]) e.leaving = null;
+      else { // keep walking away; nobody (not even anime) gets frozen by a hidden watcher
+        e.state = 'wander';
+        if (!e.goal || e.unreachable || Math.hypot(e.goal.x - e.pos.x, e.goal.z - e.pos.z) < 0.8) leaveFrom(e, e.leaving.x, e.leaving.z, a);
+        return c.wander * (1.3 + a * 0.5);
+      }
     }
 
     // 1) perceive players
@@ -297,15 +318,71 @@ export function createEnemyManager(scene, map, physics) {
       }
     }
 
+    // blonde: spots you up close → freezes and cackles → dashes in a straight line (the only way she gets you)
+    if (e.type === 'blonde') {
+      const B = TUNING.BLONDE_CHARGE, dash = R(c.chase, a) * R(B.mul, a);
+      e.chargeCd -= dt;
+      if (e.chargeT > 0) { // mid-dash: no steering after you, she just goes
+        e.chargeT -= dt; e.state = 'charge';
+        const L = e.chargeTo;
+        if (L && e.chargeT > 0 && Math.hypot(L.x - e.pos.x, L.z - e.pos.z) > 0.7) { dashTo(e, L); return dash; }
+        e.chargeT = 0; e.chargeTo = null; e.vel.multiplyScalar(0.25); e.state = mode; // skids to a halt
+      }
+      if (!prey || mode !== 'chase') e.windT = 0;
+      else {
+        const d = Math.hypot(prey.x - e.pos.x, prey.z - e.pos.z);
+        const face = () => { e.yaw = Math.atan2(prey.x - e.pos.x, prey.z - e.pos.z); };
+        if (e.windT > 0) {
+          e.windT -= dt; e.state = 'windup'; face();
+          if (e.windT > 0) return 0;
+          // lock the line through where you are now, plus a bit past you (but not into a wall)
+          const ux = (prey.x - e.pos.x) / Math.max(d, 0.01), uz = (prey.z - e.pos.z) / Math.max(d, 0.01);
+          let over = B.overshoot;
+          while (over > 0 && !los(e.pos.x, e.pos.z, prey.x + ux * over, prey.z + uz * over)) over -= 0.5;
+          e.chargeTo = { x: prey.x + ux * Math.max(0, over), z: prey.z + uz * Math.max(0, over) };
+          e.chargeT = B.time; e.state = 'charge';
+          dashTo(e, e.chargeTo);
+          return dash;
+        }
+        const see = los(e.pos.x, e.pos.z, prey.x, prey.z);
+        if (e.chargeCd <= 0 && d < B.dist && see) {
+          e.windT = B.windup; e.chargeCd = R(B.cd, a) + B.windup + B.time;
+          e.state = 'windup'; e.vel.multiplyScalar(0.3); face();
+          return 0;
+        }
+        if (d < B.stalkDist && see) { e.state = 'stalk'; face(); return 0; } // right next to you, waiting for her next charge
+      }
+    }
+
     if (mode === 'chase' || mode === 'investigate') setGoal(e, gx, gz);
     return speed;
   }
 
   function catchPlayer(e, p, caught) {
-    caught.push(p.id);
-    e.gloatT = e.type === 'pillow' ? 1.5 : TUNING.GLOAT;
+    caught.push(p.id); caughtBy.set(p.id, e.type);
+    e.windT = 0; e.chargeT = 0; e.chargeTo = null;
+    e.gloatT = TUNING.GLOAT;
     for (const o of list.values()) if (o.targetId === p.id) { o.targetId = null; o.searchT = 2; }
-    smother.delete(p.id);
+  }
+  // straight line, no pathfinding: walls just stop her
+  function dashTo(e, L) {
+    const c = cellOf(L.x, L.z);
+    e.goal = { x: L.x, z: L.z, cx: c.cx, cz: c.cz }; e.path.length = 0; e.path.push({ x: L.x, z: L.z }); e.unreachable = false;
+  }
+  // walk somewhere well away from (x, z): pick a far cell on the side away from it
+  function leaveFrom(e, x, z, a) {
+    const cs = map.cellSize, ec = cellOf(e.pos.x, e.pos.z);
+    const awayX = e.pos.x - x, awayZ = e.pos.z - z;
+    let best = null, bestScore = -Infinity;
+    for (let i = 0; i < 6; i++) {
+      const cell = pf.randomCellNear(ec.cx, ec.cz, Math.round(TUNING.LEAVE_DIST[0] / cs), Math.round(TUNING.LEAVE_DIST[1] / cs));
+      if (!cell) continue;
+      const w = centre(cell.cx, cell.cz), dx = w.x - x, dz = w.z - z;
+      const score = Math.hypot(dx, dz) + (dx * awayX + dz * awayZ) / (Math.hypot(awayX, awayZ) || 1);
+      if (score > bestScore) { bestScore = score; best = w; }
+    }
+    if (best) setGoal(e, best.x, best.z);
+    e.wanderT = 10 + Math.random() * 4;
   }
 
   // ------------------------------------------------------------------ API
@@ -334,9 +411,9 @@ export function createEnemyManager(scene, map, physics) {
 
       for (const e of all) {
         const speed = think(e, dt, ctx, players, holder);
-        if (e.state === 'gloat' || (e.state === 'frozen' && speed === 0)) {
+        if (e.state === 'gloat' || e.state === 'stalk' || e.state === 'windup' || (e.state === 'frozen' && speed === 0)) {
           e.vel.multiplyScalar(Math.max(0, 1 - dt * 8));
-          if (e.state === 'gloat') { e.pos.x += e.vel.x * dt; e.pos.z += e.vel.z * dt; physics.resolveCircle(e.pos, e.cfg.radius); }
+          if (e.state !== 'frozen') { e.pos.x += e.vel.x * dt; e.pos.z += e.vel.z * dt; physics.resolveCircle(e.pos, e.cfg.radius); }
           continue;
         }
         steer(e, dt, speed);
@@ -353,32 +430,45 @@ export function createEnemyManager(scene, map, physics) {
         physics.resolveCircle(A.pos, A.cfg.radius); physics.resolveCircle(B.pos, B.cfg.radius);
       }
 
-      // catching
-      const smotherRate = R(TUNING.SMOTHER_RATE, a);
+      // catching: anime on contact, blonde only mid-charge, pillows just hit (rules turn hits into damage)
       for (const p of players) {
-        if (!p.alive || p.hidden) { smother.delete(p.id); continue; }
-        let pillows = 0, done = false;
+        if (!p.alive || p.hidden) continue;
         for (const e of all) {
           if (e.state === 'gloat' || (e.state === 'frozen' && e.still)) continue;
           const d = Math.hypot(p.x - e.pos.x, p.z - e.pos.z);
           if (d > e.cfg.catchDist) continue;
-          if (e.type === 'pillow') { pillows++; continue; }
-          catchPlayer(e, p, caught); done = true; break;
+          if (e.type === 'pillow') {
+            if (e.hitCd > 0) continue;
+            hits.push({ playerId: p.id, enemyId: e.id }); e.hitCd = TUNING.PILLOW_HIT_CD;
+            const k = Math.atan2(e.pos.x - p.x, e.pos.z - p.z); // bounces off you
+            e.vel.set(Math.sin(k) * 4, 0, Math.cos(k) * 4); e.gloatT = 0.6;
+            continue;
+          }
+          if (e.type === 'blonde' && e.state !== 'charge') continue;
+          catchPlayer(e, p, caught); break;
         }
-        if (done) continue;
-        let s = smother.get(p.id) || 0;
-        s = pillows ? s + pillows * smotherRate * dt : Math.max(0, s - TUNING.SMOTHER_DECAY * dt);
-        if (s >= 1) {
-          const near = all.filter((e) => e.type === 'pillow' && Math.hypot(p.x - e.pos.x, p.z - e.pos.z) < 1.5);
-          catchPlayer(near[0] || all[0], p, caught);
-          for (const e of near) { e.gloatT = 1.5; const k = Math.atan2(e.pos.x - p.x, e.pos.z - p.z); e.vel.set(Math.sin(k) * 3, 0, Math.cos(k) * 3); }
-        } else if (s > 0) smother.set(p.id, s); else smother.delete(p.id);
       }
       return caught;
     },
 
-    // how close each player is to being smothered by pillows (0..1), e.g. for a HUD vignette
-    getSmother(playerId) { return smother.get(playerId) || 0; },
+    // HOST: a thrown phone at (x, y, z) with hit radius r kills every pillow it touches.
+    // Returns the killed ids; clients drop them when the next snapshot no longer lists them.
+    hitPillows(x, y, z, r) {
+      const killed = [];
+      if (y > 1.1) return killed; // flying over their heads
+      for (const e of [...list.values()]) {
+        if (e.type !== 'pillow') continue;
+        if (Math.hypot(x - e.pos.x, z - e.pos.z) > e.cfg.radius + r) continue;
+        killed.push(e.id); poof(e); removeEnemy(e);
+      }
+      return killed;
+    },
+
+    // HOST: which enemy type caught this player last (for the jump scare on their screen)
+    caughtBy(playerId) { return caughtBy.get(playerId) || null; },
+
+    // HOST: pillow hits since the last call ([{playerId, enemyId}]); rules apply the damage
+    takeHits() { const h = hits; hits = []; return h; },
 
     getSnapshot() {
       const out = [];
@@ -401,7 +491,7 @@ export function createEnemyManager(scene, map, physics) {
         if (e.net.length > 5) e.net.shift();
         e.state = s.state;
       }
-      for (const e of [...list.values()]) if (!seen.has(e.id)) removeEnemy(e);
+      for (const e of [...list.values()]) if (!seen.has(e.id)) { if (e.type === 'pillow') poof(e); removeEnemy(e); }
     },
 
     animate(dt, camera) {
@@ -477,6 +567,12 @@ export function createEnemyManager(scene, map, physics) {
           else playAt(e, 'fwump', 0.5, dcam, pan, 10);
         }
         v.lastSin = s;
+        // she launches the charge: a bellow you can't miss
+        if (e.type === 'blonde' && e.state === 'charge' && v.prevState !== 'charge' && dcam < 40) playAt(e, 'roar', 1.2, dcam * 0.5, pan, 40);
+        // blonde cackles as she winds up to charge (loud, carries far)
+        if (e.type === 'blonde' && e.state === 'windup' && v.prevState !== 'windup' && dcam < 35) {
+          playAt(e, 'laugh', 1.3, dcam * 0.6, pan, 35, 1); v.sndT = Math.max(v.sndT, 4);
+        }
         if ((e.state === 'chase' || e.state === 'lunge') && v.prevState !== 'chase' && v.prevState !== 'lunge' && dcam < 16 && stingerCd <= 0) {
           stingerCd = 6; sfx.stinger(0.3);
         }
@@ -485,6 +581,10 @@ export function createEnemyManager(scene, map, physics) {
         if (v.sndT <= 0) {
           v.sndT = 7 + Math.random() * 10;
           if (e.type === 'anime' && dcam < 20) playAt(e, 'giggle', 0.8, dcam, pan, 20);
+          else if (e.type === 'blonde' && dcam < 22) { // weird laughing, more often the closer she is
+            playAt(e, 'laugh', 1.0, dcam, pan, 22);
+            v.sndT = 2 + dcam * 0.35 + Math.random() * 3;
+          }
           else if (e.type === 'pillow' && dcam < 6) playAt(e, 'puff', 0.8, dcam, pan, 6);
         }
       }
@@ -492,7 +592,7 @@ export function createEnemyManager(scene, map, physics) {
 
     reset() {
       for (const e of [...list.values()]) removeEnemy(e);
-      smother.clear(); nextId = 1; lastSnapRef = null;
+      hits = []; caughtBy.clear(); nextId = 1; lastSnapRef = null;
     },
 
     // optional: core can pass renderer.capabilities.getMaxAnisotropy() (default 8)
@@ -502,10 +602,18 @@ export function createEnemyManager(scene, map, physics) {
     _list: list, tuning: TUNING,
   };
 
-  function playAt(e, name, base, d, pan, maxD) {
+  // death puff where the pillow was, heard from the camera's last known position
+  function poof(e) {
+    const dx = camPos.x - e.pos.x, dz = camPos.z - e.pos.z, d = Math.hypot(dx, dz);
+    const pan = d > 0.01 ? (-(dx / d) * camRight.x - (dz / d) * camRight.z) : 0;
+    playAt(e, 'puff', 1.2, d, pan, 18);
+    playAt(e, 'splat', 0.9, d, pan, 22);
+  }
+
+  function playAt(e, name, base, d, pan, maxD, extra) {
     if (d > maxD) return;
     const att = (1 - d / maxD) ** 2;
     const muffled = d > 2 && !los(camPos.x, camPos.z, e.pos.x, e.pos.z);
-    sfx[name](base * att, pan, muffled);
+    sfx[name](base * att, pan, muffled, extra);
   }
 }

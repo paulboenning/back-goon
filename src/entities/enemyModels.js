@@ -98,11 +98,11 @@ export function buildBlonde(variant = 0) {
       hips.rotation.y = s * 0.2 * w;
       hips.rotation.x = 0.05 * w;
       torso.rotation.y = -s * 0.12 * w;
-      torso.rotation.x = v.state === 'chase' ? 0.12 : 0.02;                    // leans in while chasing
+      torso.rotation.x = v.state === 'chase' || v.state === 'charge' ? 0.12 : 0.02;                    // leans in while chasing
       legs[0].rotation.x = s * 0.42 * w; legs[1].rotation.x = -s * 0.42 * w;
       arms[0].rotation.x = -s * 0.2 * w + Math.sin(v.t * 0.9) * 0.03;
       arms[1].rotation.x = s * 0.2 * w + Math.sin(v.t * 0.8 + 1) * 0.03;
-      if (v.state === 'chase') { arms[0].rotation.x -= 0.6; arms[1].rotation.x -= 0.6; } // arms out, grabbing
+      if (v.state === 'chase' || v.state === 'charge' || v.state === 'windup') { arms[0].rotation.x -= 0.6; arms[1].rotation.x -= 0.6; } // arms out, grabbing
       if (v.state === 'gloat') { arms[0].rotation.x = -1.6; arms[1].rotation.x = -1.6; }
       head.rotation.y = v.headYaw;
       head.rotation.z = Math.sin(v.t * 0.35) * 0.18;                            // slow, wrong head tilt

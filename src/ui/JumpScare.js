@@ -1,7 +1,6 @@
 // Jump scares (local, cosmetic): the high-res enemy photo slams into your face with a screech.
-//  - catch(type): you got caught → big scare (~1.2 s)
-//  - random glimpses: every minute or two, in the dark, an enemy flashes in front of you for a split second
-//  - lights-out: the screen goes black, then a face is right there
+// Only one kind now: caught('blonde') — she got you at the end of her charge. No random scares, nothing for
+// pillows or anime (Game.js only calls caught() for the blonde).
 // Sound is synthesised WebAudio; AudioMute's wrapper silences it with everything else (M / ?mute=1).
 const IMG = (t) => new URL(`../../assets/entities/enemies/${t}.webp`, import.meta.url).href;
 const TYPES = ['pillow', 'anime', 'blonde'];
@@ -12,7 +11,7 @@ export function createJumpScares(root) {
   const el = root.querySelector('.jumpscare'), img = el.querySelector('img'), black = el.querySelector('.js-black');
   for (const t of TYPES) { const i = new Image(); i.src = IMG(t); } // preload so the first scare isn't late
 
-  let ctx = null, busy = 0, next = 45 + Math.random() * 40, lastHere = 0;
+  let ctx = null;
   const arm = () => {
     if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; } }
     if (ctx.state === 'suspended') ctx.resume();
@@ -46,32 +45,15 @@ export function createJumpScares(root) {
   function show(type, kind, dur) {
     img.src = IMG(type);
     el.className = `jumpscare on ${kind} ${type}`;
-    busy = dur;
     clearTimeout(show.t); show.t = setTimeout(() => { el.className = 'jumpscare'; }, dur * 1000);
   }
 
-  const pick = () => { const r = Math.random(); return r < 0.4 ? 'blonde' : r < 0.8 ? 'anime' : 'pillow'; };
-
   return {
-    // you got caught
-    caught(type) { show(type || pick(), 'big', 1.25); screech(1, 1.3); next = Math.max(next, 30); },
-
-    // call every frame; ctx: { playing, alive, hidden, aggression, dark (0..1 how dark it is where you stand) }
-    update(dt, { playing, alive, hidden, aggression = 0, dark = 0.5 } = {}) {
-      busy = Math.max(0, busy - dt);
-      if (!playing || !alive || hidden || busy > 0) return;
-      next -= dt * (0.6 + dark) * (1 + aggression);   // darker + angrier = sooner
-      if (next > 0) return;
-      next = 55 + Math.random() * 70;
-      lastHere = performance.now();
-      if (Math.random() < 0.45) {   // lights-out: half a second of black, then the face
-        black.style.opacity = '1';
-        setTimeout(() => { black.style.opacity = ''; show(pick(), 'flash', 0.35); screech(0.75, 0.6); }, 450 + Math.random() * 400);
-        busy = 1.5;
-      } else { show(pick(), 'flash', 0.28); screech(0.6, 0.5); }
-    },
-
-    // debugging: window.__game.scares.test('big' | 'flash')
-    test(kind = 'big') { arm(); if (kind === 'big') this.caught(pick()); else { show(pick(), 'flash', 0.3); screech(0.6, 0.5); } },
+    // she got you
+    caught(type = 'blonde') { arm(); show(type, 'big', 1.7); screech(1.1, 1.7); },
+    // kept so the game loop doesn't need to change; random scares are gone
+    update() {},
+    // debugging: window.__game.scares.test()
+    test() { this.caught('blonde'); },
   };
 }

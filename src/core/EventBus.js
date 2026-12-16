@@ -5,7 +5,7 @@
 //   'outlet:dead'    {outletId}          'player:caught' {playerId}
 //   'player:revived' {playerId}          'player:shout'  {playerId, x, z}
 //   'game:exitOpen'  {}                  'game:won' {}   'game:lost' {}
-//   'game:restart'   {seed}
+//   'game:restart'   {seed}             'enemy:killed'  {ids, type}  (host only)
 class EventBus {
   constructor() { this.listeners = new Map(); }
   on(event, cb) {

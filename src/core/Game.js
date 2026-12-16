@@ -11,6 +11,7 @@ import { buildMap } from '../level/Map.js';
 import { createPhysics } from '../systems/Physics.js';
 import { createPlayerAvatars, createViewModel } from '../entities/Players.js';
 import { createEnemyManager } from '../entities/Enemies.js';
+import { sfx } from '../entities/enemyAudio.js';
 import { createNet } from '../net/Net.js';
 import { runLobby } from '../ui/Lobby.js';
 
@@ -45,7 +46,7 @@ export async function startGame() {
   const avatars = createPlayerAvatars(scene);
   const viewModel = createViewModel(camera);
   let enemies = createEnemyManager(scene, map, physics);
-  const hud = createHud(document.getElementById('hud'));
+  const hud = createHud(document.getElementById('hud'), { onTrack: (id) => setTrack(id) });
   const scares = createJumpScares(document.getElementById('hud'));
   const view = createTwoResRenderer(renderer, scene, camera);
   const input = createInput(renderer.domElement);
@@ -94,6 +95,48 @@ export async function startGame() {
     bus.emit('game:restart', { seed });
   }
   let wasAlive = true;
+  // ---- teammate tracker (local only): pick a teammate from the sidebar, the device points at them ----
+  let trackId = null, beepT = 0;
+  function setTrack(id) {
+    trackId = trackId === id ? null : id; // picking the same one again switches it off
+    sfx.click(0.25); if (trackId) sfx.beep(1.2, 0.1);
+  }
+  const teammates = () => (snap ? Object.keys(snap.players).filter((id) => id !== localId) : []);
+  // ---- blonde kill: your view is yanked round to her charge, then the scare ----
+  let killCam = null;
+  // ---- sound bookkeeping (snapshots mutate in place on the host, so copy what we compare) ----
+  let prevS = null, heartT = 0, lastHp = 1;
+  function soundsFromSnap(snap, step) {
+    const cur = { holder: snap.phone.holder, plugged: snap.phone.plugged, phase: snap.phase, exitOpen: snap.exitOpen, players: {} };
+    for (const [id, p] of Object.entries(snap.players)) cur.players[id] = { alive: p.alive, hits: p.hits || 0, shoutCd: p.shoutCd || 0, hp: p.hp ?? 1 };
+    const pv = prevS; prevS = cur;
+    // footsteps / landing / bonks: local, every frame
+    if (step.footstep) sfx.step(0.6, step.sprinting);
+    if (step.landed > 2) sfx.land(Math.min(1, step.landed / 8));
+    if (step.bonked) sfx.bonk();
+    if (!pv || pv.phase !== cur.phase) {
+      if (pv && cur.phase === 'won') sfx.win(); else if (pv && cur.phase === 'lost') sfx.lose();
+      return;
+    }
+    if (cur.holder && cur.holder !== pv.holder) sfx.pickup();
+    if (!cur.holder && pv.holder) sfx.whoosh(pv.holder === localId ? 0.6 : 0.3);
+    if (cur.plugged != null && pv.plugged == null) sfx.plug(true);
+    if (cur.plugged == null && pv.plugged != null) sfx.plug(false);
+    for (const [id, p] of Object.entries(cur.players)) {
+      const o = pv.players[id]; if (!o) continue;
+      const q = snap.players[id], dx = q.x - body.pos.x, dz = q.z - body.pos.z, d = Math.hypot(dx, dz);
+      const pan = d > 0.1 ? (dx * Math.cos(input.yaw) - dz * Math.sin(input.yaw)) / d : 0; // +1 = to your right
+      if (id === localId) {
+        if (p.hits > o.hits && p.alive) { sfx.hit(1); hud.hit(); }
+        if (p.alive && p.hp >= 0.999 && o.hp < 0.999 && o.alive) sfx.healed();
+      } else {
+        if (!p.alive && o.alive) sfx.teammateDown(Math.max(0.15, 0.7 - d / 60), pan, d > 12);
+        if (p.hits > o.hits && p.alive && d < 15) sfx.hit(0.35 * (1 - d / 15));
+      }
+      if (p.alive && !o.alive) sfx.revive();
+      if (p.shoutCd > o.shoutCd + 1) sfx.shout(id === localId ? 0.5 : Math.max(0.1, 0.6 - d / 50), id === localId ? 0 : pan, id !== localId && d > 10);
+    }
+  }
   let stateAcc = 0, snapAcc = 0, time = 0, lastStep = null;
   const clock = new THREE.Clock();
 
@@ -122,7 +165,13 @@ export async function startGame() {
       if (input.wasPressed('KeyQ')) net.send({ t: 'act', a: 'throw', yaw: input.yaw, pitch: input.pitch });
       if (input.wasPressed('KeyR')) net.send({ t: 'act', a: 'shout' });
     }
-    if (input.wasPressed('KeyF')) flashlightOn = !flashlightOn;
+    if (input.wasPressed('KeyF')) { flashlightOn = !flashlightOn; sfx.click(0.3); }
+    { // tracker: [1]–[4] pick a teammate from the sidebar, [T] switches the device on/off
+      const tm = teammates();
+      for (let i = 0; i < 4; i++) if (input.wasPressed(`Digit${i + 1}`) && tm[i]) setTrack(tm[i]);
+      if (input.wasPressed('KeyT')) setTrack(trackId || tm.find((id) => snap.players[id]) || '__none__');
+      if (trackId && trackId !== '__none__' && !snap.players[trackId]) trackId = null; // they left
+    }
     if (input.wasPressed('Enter') && net.isHost && !playing) {
       const seed = (crypto.getRandomValues(new Uint32Array(1))[0] % 1e9) | 0;
       net.broadcast({ t: 'restart', seed }); rebuild(seed);
@@ -186,16 +235,52 @@ export async function startGame() {
       moving: step.moving && !hide, sprinting: step.sprinting && !hide, flashlight: flashlightOn && !hide,
     });
 
-    // ---- jump scares ----
-    if (me && wasAlive && !me.alive && playing) { // just got caught: whoever is closest did it
-      let best = null, bd = Infinity;
-      for (const e of snap.enemies) { const d = Math.hypot(e.x - body.pos.x, e.z - body.pos.z); if (d < bd) { bd = d; best = e; } }
-      scares.caught(best && bd < 4 ? best.type : null);
+    // ---- getting caught: only the blonde gets a jump scare, and you see her coming first ----
+    if (me && wasAlive && !me.alive && playing) {
+      if (me.caughtBy === 'blonde') {
+        let her = null, bd = Infinity;
+        for (const e of snap.enemies) if (e.type === 'blonde') { const d = Math.hypot(e.x - body.pos.x, e.z - body.pos.z); if (d < bd) { bd = d; her = e; } }
+        killCam = { t: 0, x: her ? her.x : body.pos.x, z: her ? her.z : body.pos.z - 1 };
+        sfx.roar(1.1);
+      } else sfx.downed(); // pillows / anime: just down, no scare
+    }
+    if (killCam) {
+      killCam.t += dt;
+      const want = Math.atan2(-(killCam.x - body.pos.x), -(killCam.z - body.pos.z));
+      input.yaw += wrap(want - input.yaw) * Math.min(1, dt * 14);
+      input.pitch += (0.05 - input.pitch) * Math.min(1, dt * 10);
+      if (killCam.t >= 0.45 && !killCam.done) { killCam.done = true; scares.caught('blonde'); sfx.laugh(1.4, 0, false, 1); }
+      if (killCam.t > 0.6) killCam = null;
     }
     wasAlive = !me || me.alive;
-    let dark = 1;
-    for (const p of map.panels) if (p.b > 0.5 && Math.abs(p.x - body.pos.x) < 6 && Math.abs(p.z - body.pos.z) < 6) { dark = 0.2; break; }
-    scares.update(dt, { playing, alive, hidden: !!hide, aggression: snap.aggression, dark });
+    soundsFromSnap(snap, step);
+
+    // heartbeat: low health, or the blonde winding up / charging close by
+    let danger = null, dangerD = Infinity;
+    for (const e of snap.enemies) {
+      if (e.type !== 'blonde' || (e.state !== 'windup' && e.state !== 'charge')) continue;
+      const d = Math.hypot(e.x - body.pos.x, e.z - body.pos.z);
+      if (d < 16 && d < dangerD) { dangerD = d; danger = wrap(input.yaw - Math.atan2(-(e.x - body.pos.x), -(e.z - body.pos.z))); }
+    }
+    const hp = me ? me.hp ?? 1 : 1;
+    heartT -= dt;
+    if (alive && playing && (hp < 0.5 || danger != null) && heartT <= 0) {
+      heartT = danger != null ? 0.42 : hp < 0.35 ? 0.6 : 0.85;
+      sfx.heartbeat(danger != null ? 0.7 : 0.45);
+    }
+    lastHp = hp;
+
+    // tracker beeps faster the closer they are
+    let track = null;
+    if (trackId) {
+      const t = snap.players[trackId];
+      if (t) {
+        const dx = t.x - body.pos.x, dz = t.z - body.pos.z, d = Math.hypot(dx, dz);
+        track = { name: t.name, dist: d, angle: wrap(input.yaw - Math.atan2(-dx, -dz)), alive: t.alive, hidden: t.hidden != null, colorIndex: t.colorIndex };
+        beepT -= dt;
+        if (beepT <= 0 && playing) { beepT = Math.min(2, Math.max(0.25, d / 18)); sfx.beep(d < 6 ? 1.5 : 1, 0.06); }
+      } else track = { none: true };
+    }
 
     // ---- HUD ----
     const exitYaw = Math.atan2(-(map.exit.x - body.pos.x), -(map.exit.z - body.pos.z));
@@ -203,6 +288,8 @@ export async function startGame() {
       snap, localId, prompt: playing && alive ? promptFor(snap, localId, body, map) : '',
       stamina: body.stamina, locked: input.active, isHost: net.isHost, exitAngle: wrap(input.yaw - exitYaw),
       hiding: hide ? hide.kind : null, heat: snap.phone.plugged != null ? snap.heat || 0 : 0,
+      hp, hpRegen: me && me.alive && hp < 1 ? Math.min(1, (me.sinceHit || 0) / 30) : 0, danger,
+      trackId, track, teammates: teammates(),
     });
 
     input.endFrame();

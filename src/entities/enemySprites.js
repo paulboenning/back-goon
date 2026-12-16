@@ -111,7 +111,7 @@ function buildSpriteLayer(type, variant, s) {
       bb.rotation.y = rel;
 
       const frozen = v.state === 'frozen';
-      const chase = v.state === 'chase' || v.state === 'lunge';
+      const chase = v.state === 'chase' || v.state === 'lunge' || v.state === 'charge' || v.state === 'windup';
       const w = frozen ? 0 : Math.min(1, v.speed / (type === 'blonde' ? 2.2 : type === 'anime' ? 3 : 2.5));
       // movement direction in the billboard's frame: x = across the screen, z = towards the camera
       const a = v.yaw - (v.camAng ?? v.yaw), lat = Math.sin(a), tow = Math.cos(a);
@@ -132,7 +132,7 @@ function buildSpriteLayer(type, variant, s) {
       // sharp, stuttering jitter while chasing (new random offset every few frames)
       j.t -= v.dt || 0.016;
       if (chase && j.t <= 0) {
-        const k = v.state === 'lunge' ? 1.8 : 1;
+        const k = v.state === 'windup' ? 3 : v.state === 'lunge' || v.state === 'charge' ? 1.8 : 1; // windup: violent shaking
         j.x = (Math.random() - 0.5) * 0.05 * k; j.y = (Math.random() - 0.5) * 0.03 * k; j.r = (Math.random() - 0.5) * 0.07 * k;
         j.t = 0.03 + Math.random() * 0.06;
       } else if (!chase && j.t <= -0.1) { j.x = j.y = j.r = 0; }

@@ -79,3 +79,53 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
   100% { transform: translateX(-50%) scale(.7); opacity: 0; } }
 @keyframes js-strobe { 0% { opacity: .9; } 100% { opacity: 0; } }
 @keyframes js-shake { 0% { transform: translate(-14px, 9px); } 100% { transform: translate(12px, -11px); } }
+
+/* ---------- health (pillow hits) ---------- */
+#hud .health { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); width: 180px; height: 8px;
+  background: rgba(255,255,255,.12); border: 1px solid rgba(243,233,181,.5); }
+#hud .health .hpfill { height: 100%; background: #d94a3a; transition: width .25s; }
+#hud .health .hpfill.low { background: #ff2a1a; animation: hp-pulse .6s ease-in-out infinite alternate; }
+#hud .health .hplabel { position: absolute; bottom: 11px; left: 0; right: 0; text-align: center; font-size: 11px;
+  letter-spacing: 1px; text-shadow: 0 0 4px #000; white-space: nowrap; }
+@keyframes hp-pulse { from { opacity: 1; } to { opacity: .45; } }
+#hud .hitflash { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 180px 70px rgba(200,0,0,.85); }
+#hud .hitflash.on { animation: hit-flash .55s ease-out; }
+@keyframes hit-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+/* blonde charging at you: big red arrow around the crosshair pointing at her */
+#hud .danger { position: absolute; top: 50%; left: 50%; width: 0; height: 0; display: none; }
+#hud .danger span { position: absolute; left: -16px; top: -170px; width: 32px; text-align: center; font-size: 34px;
+  color: #ff2020; text-shadow: 0 0 12px #f00, 0 0 3px #000; animation: hp-pulse .18s steps(2) infinite; }
+
+/* sidebar: numbered teammates, clickable, tracked one highlighted */
+#hud .players { pointer-events: auto; }
+#hud .players > div { padding: 0 6px; border-left: 2px solid transparent; }
+#hud .players .mate { cursor: pointer; }
+#hud .players .mate:hover { background: rgba(243,233,181,.12); }
+#hud .players .tracked { border-left-color: #7cf07c; background: rgba(124,240,124,.12); }
+#hud .players b { color: #7cf07c; font-weight: normal; }
+#hud .players .hint { font-size: 10px; opacity: .55; margin-top: 4px; }
+#hud .players i.mini { display: inline-block; width: 34px; height: 4px; background: rgba(255,255,255,.15); vertical-align: middle; margin-left: 4px; }
+#hud .players i.mini i { display: block; height: 100%; background: #d94a3a; }
+
+/* tracker device: a cheap handheld with a green LCD, under the sidebar */
+#hud .tracker { position: absolute; left: 18px; top: 190px; width: 168px; display: none; padding: 8px 9px 7px;
+  background: linear-gradient(160deg, #3b3a33, #1d1c18); border: 2px solid #55534a; border-radius: 12px 12px 18px 18px;
+  box-shadow: 0 6px 18px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.12); font-size: 10px; color: #c9c2a0; }
+#hud .tracker .tr-head { display: flex; justify-content: space-between; align-items: center; letter-spacing: 2px; margin-bottom: 5px; }
+#hud .tracker .tr-led { width: 7px; height: 7px; border-radius: 50%; background: #333; }
+#hud .tracker .tr-led.on { background: #6cff6c; box-shadow: 0 0 6px #6cff6c; animation: hp-pulse .9s steps(2) infinite; }
+#hud .tracker .tr-led.down { background: #ff4040; box-shadow: 0 0 6px #ff4040; animation: hp-pulse .3s steps(2) infinite; }
+#hud .tracker .tr-screen { background: #0c1a0c; border: 2px inset #2a2a24; border-radius: 4px; padding: 6px; text-align: center;
+  color: #7cf07c; text-shadow: 0 0 5px rgba(124,240,124,.7);
+  background-image: repeating-linear-gradient(0deg, rgba(0,0,0,.25) 0 1px, transparent 1px 3px); }
+#hud .tracker .tr-dial { position: relative; width: 84px; height: 84px; margin: 0 auto 4px; }
+#hud .tracker .tr-ring { position: absolute; inset: 0; border: 1px solid rgba(124,240,124,.5); border-radius: 50%;
+  background: radial-gradient(circle, transparent 55%, rgba(124,240,124,.08) 56%, transparent 58%); }
+#hud .tracker .tr-dial.close .tr-ring { animation: hp-pulse .25s steps(2) infinite; border-color: #7cf07c; }
+#hud .tracker .tr-dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; background: #7cf07c; border-radius: 50%; }
+#hud .tracker .tr-needle { position: absolute; left: 0; right: 0; top: 0; bottom: 0; font-size: 20px; line-height: 20px;
+  transition: transform .08s linear; transform-origin: 50% 50%; }
+#hud .tracker .tr-name { font-size: 12px; letter-spacing: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hud .tracker .tr-dist { font-size: 10px; opacity: .85; margin-top: 2px; }
+#hud .tracker .tr-foot { text-align: center; margin-top: 5px; opacity: .6; font-size: 9px; }

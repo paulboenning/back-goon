@@ -1,6 +1,6 @@
 // HOST-ONLY game rules. Owns the authoritative state; clients only ever see snapshots.
 import * as THREE from 'three';
-import { PLAYER, PHONE, AGGRESSION, HIDE } from '../core/Constants.js';
+import { PLAYER, PHONE, AGGRESSION, HIDE, HEALTH } from '../core/Constants.js';
 import { bus } from '../core/EventBus.js';
 import { makeRng } from '../core/rng.js';
 
@@ -27,6 +27,7 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
         name: p.name, colorIndex: p.colorIndex, x: sp.x, y: 0, z: sp.z, yaw: 0, pitch: 0,
         moving: false, sprinting: false, noise: 0, interacting: false,
         alive: true, revive: 0, hasPhone: false, invuln: 0, shoutCd: 0, hidden: null, hiddenFor: 0,
+        hp: 1, hitCd: 0, sinceHit: 99, hits: 0, caughtBy: null,
       };
     });
     phoneProp = physics.createProp({ x: 0, y: 0, z: 0, radius: PHONE.PROP_RADIUS });
@@ -161,19 +162,31 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
 
     // ---- phone prop ----
     if (!h) physics.stepProp(phoneProp, dt);
+    // a flying phone kills pillows (only pillows): host-side, clients see them vanish via the snapshot
+    if (!h && Math.hypot(phoneProp.vel.x, phoneProp.vel.z) > PHONE.KILL_SPEED) {
+      const killed = enemies.hitPillows(phoneProp.pos.x, phoneProp.pos.y, phoneProp.pos.z, PHONE.PROP_RADIUS + PHONE.HIT_MARGIN);
+      if (killed.length) {
+        phoneProp.vel.x *= 0.35; phoneProp.vel.z *= 0.35; // thud: the phone loses most of its speed
+        bus.emit('enemy:killed', { ids: killed, type: 'pillow' });
+        say(killed.length > 1 ? `SPLAT! ${killed.length} pillows down!` : 'SPLAT! Pillow down.');
+      }
+    }
 
     // ---- players: timers, revive ----
     const list = Object.entries(s.players);
     for (const [id, pl] of list) {
       pl.shoutCd = Math.max(0, pl.shoutCd - dt);
       pl.invuln = Math.max(0, pl.invuln - dt);
+      pl.hitCd = Math.max(0, pl.hitCd - dt);
+      pl.sinceHit += dt;
+      if (pl.alive && pl.hp < 1 && pl.sinceHit >= HEALTH.REGEN_DELAY) pl.hp = Math.min(1, pl.hp + dt / HEALTH.REGEN_TIME);
       pl.hasPhone = s.phone.holder === id;
       if (pl.hidden != null) { pl.hiddenFor += dt; pl.noise = 0; }
       if (!pl.alive) {
         const medic = list.find(([oid, o]) => oid !== id && o.alive && o.interacting && dist(o, pl) < PLAYER.REACH);
         pl.revive = medic ? pl.revive + dt / PLAYER.REVIVE_TIME : Math.max(0, pl.revive - dt);
         if (pl.revive >= 1) {
-          pl.alive = true; pl.revive = 0; pl.invuln = 2.5;
+          pl.alive = true; pl.revive = 0; pl.invuln = 2.5; pl.hp = HEALTH.REVIVE_HP; pl.sinceHit = 0; pl.caughtBy = null;
           bus.emit('player:revived', { playerId: id }); say(`${medic[1].name} revived ${pl.name}!`);
         }
       }
@@ -188,9 +201,20 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
     for (const id of new Set(caught)) {
       const pl = s.players[id]; if (!pl || !pl.alive || pl.invuln > 0) continue;
       const dragged = pl.hidden != null; if (dragged) unhide(pl);
-      pl.alive = false; pl.revive = 0; pl.interacting = false;
+      pl.alive = false; pl.revive = 0; pl.interacting = false; pl.caughtBy = enemies.caughtBy(id);
       if (s.phone.holder === id) dropPhone(pl);
       bus.emit('player:caught', { playerId: id }); say(dragged ? `${pl.name} got dragged out of the hiding spot!` : `${pl.name} got caught!`);
+    }
+    // pillows: every touch is a hit; enough hits and you go down (no jump scare for that)
+    for (const { playerId } of enemies.takeHits()) {
+      const pl = s.players[playerId];
+      if (!pl || !pl.alive || pl.invuln > 0 || pl.hitCd > 0 || pl.hidden != null) continue;
+      pl.hp = Math.max(0, pl.hp - HEALTH.PILLOW_DAMAGE); pl.hitCd = HEALTH.HIT_IFRAMES; pl.sinceHit = 0; pl.hits++;
+      if (pl.hp <= 0.01) {
+        pl.hp = 0; pl.alive = false; pl.revive = 0; pl.interacting = false; pl.caughtBy = 'pillow';
+        if (s.phone.holder === playerId) dropPhone(pl);
+        bus.emit('player:caught', { playerId }); say(`The pillows smothered ${pl.name}!`);
+      }
     }
 
     // ---- win / lose ----
