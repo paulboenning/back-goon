@@ -19,24 +19,24 @@ export const ENEMY_TYPES = ['blonde', 'anime', 'pillow'];
 
 // [min, max] pairs are lerped by aggression (0..1). Player reference: walk 3.3 m/s, sprint 6.0 m/s (≈5 s).
 export const TUNING = {
-  blonde: { radius: 0.5, catchDist: 1.05, wander: 1.0, chase: [2.7, 4.5], accel: 5, turn: 3.5,
+  blonde: { radius: 0.5, catchDist: 1.05, wander: 1.0, chase: [2.5, 4.0], accel: 5, turn: 3.5,
             sight: [16, 26], fovCos: -0.2, hear: [17, 30], memory: [7, 15], track: [2.5, 6],
             phoneBias: 1.0, stride: 0.75, investigateMul: 1.0 },
-  anime:  { radius: 0.3, catchDist: 0.85, wander: 1.4, chase: [3.7, 5.2], accel: 24, turn: 14,
+  anime:  { radius: 0.3, catchDist: 0.85, wander: 1.4, chase: [3.2, 4.5], accel: 24, turn: 14,
             sight: [20, 28], fovCos: 0.0, hear: [10, 20], memory: [4, 8], track: [0, 1],
             phoneBias: 1.0, stride: 0.55, investigateMul: 0.8, lunge: 1.35 },
-  pillow: { radius: 0.28, catchDist: 0.85, wander: 1.2, chase: [3.0, 4.7], accel: 9, turn: 7,
-            sight: [11, 18], fovCos: -1, hear: [9, 18], memory: [3, 7], track: [0, 1.5],
+  pillow: { radius: 0.28, catchDist: 0.85, wander: 0.9, chase: [2.2, 3.3], accel: 5, turn: 6,
+            sight: [9, 15], fovCos: -1, hear: [7, 14], memory: [3, 7], track: [0, 1.5],
             phoneBias: 1.7, stride: 0.5, investigateMul: 0.9 },
-  PILLOW_FLOCK: 3,            // pillows created per spawn('pillow')
-  SMOTHER_RATE: [0.5, 0.8],   // smother/s per touching pillow; caught at 1
+  PILLOW_FLOCK: 2,            // pillows created per spawn('pillow')
+  SMOTHER_RATE: [0.3, 0.55],   // smother/s per touching pillow; caught at 1
   SMOTHER_DECAY: 0.7,
   ANIME_WATCH_COS: 0.55,      // cos of the half-angle a player must look within to "watch" her (~57°)
   ANIME_WATCH_RANGE: 30,
-  ANIME_CREEP_FROM: 0.45,     // above this aggression she creeps even while watched…
+  ANIME_CREEP_FROM: 0.6,     // above this aggression she creeps even while watched…
   ANIME_CREEP: 0.3,           // …up to this fraction of her chase speed at aggression 1
-  TELEPORT_CD: [16, 8], TELEPORT_UNSEEN: 3, TELEPORT_MIN_DIST: 13, TELEPORT_RING: [7, 11],
-  PHONE_SENSE_FROM: 0.45,     // above this aggression enemies sense the phone holder through walls…
+  TELEPORT_CD: [26, 14], TELEPORT_UNSEEN: 3, TELEPORT_MIN_DIST: 13, TELEPORT_RING: [7, 11],
+  PHONE_SENSE_FROM: 0.6,     // above this aggression enemies sense the phone holder through walls…
   PHONE_SENSE_RANGE: 36,      // …within this radius at aggression 1
   DISTRACT: { blonde: 3.5, anime: 2, pillow: 2 }, // seconds a noise beats a prey they can see (>3 m away)
   GLOAT: 2.5,                 // seconds an enemy stands over someone it just caught
@@ -242,7 +242,7 @@ export function createEnemyManager(scene, map, physics) {
         if (searching) {
           const lc = cellOf(e.lastKnown.x, e.lastKnown.z);
           cell = pf.randomCellNear(lc.cx, lc.cz, 0, Math.max(1, Math.round(8 / cs)));
-        } else if (Math.random() < 0.22 + a * 0.55) { // prowl past the players (the phone more and more as it charges)
+        } else if (Math.random() < 0.15 + a * 0.45) { // prowl past the players (the phone more and more as it charges)
           const alive = players.filter((p) => p.alive && !p.hidden);
           const tgt = holder && Math.random() < 0.4 + a * 0.6 ? holder : alive[Math.floor(Math.random() * alive.length)];
           const hc = tgt ? cellOf(tgt.x, tgt.z) : cellOf(e.pos.x, e.pos.z);

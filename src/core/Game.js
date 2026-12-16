@@ -5,6 +5,7 @@ import { bus } from './EventBus.js';
 import { createInput } from '../gameplay/Input.js';
 import { createRules } from '../gameplay/Rules.js';
 import { createHud } from '../ui/Hud.js';
+import { createJumpScares } from '../ui/JumpScare.js';
 import { createTwoResRenderer } from './TwoResRenderer.js';
 import { buildMap } from '../level/Map.js';
 import { createPhysics } from '../systems/Physics.js';
@@ -39,12 +40,13 @@ export async function startGame() {
   let flashlightOn = true;
 
   // ---- modules ----
-  const map = buildMap(scene, { seed: lobby.seed });
-  const physics = createPhysics(map);
+  let map = buildMap(scene, { seed: lobby.seed });
+  let physics = createPhysics(map);
   const avatars = createPlayerAvatars(scene);
   const viewModel = createViewModel(camera);
-  const enemies = createEnemyManager(scene, map, physics);
+  let enemies = createEnemyManager(scene, map, physics);
   const hud = createHud(document.getElementById('hud'));
+  const scares = createJumpScares(document.getElementById('hud'));
   const view = createTwoResRenderer(renderer, scene, camera);
   const input = createInput(renderer.domElement);
   for (const p of lobby.players) if (p.id !== localId) avatars.upsert(p.id, p);
@@ -57,7 +59,7 @@ export async function startGame() {
   scene.add(cable);
 
   const spawn = map.spawnPoints[myIndex % map.spawnPoints.length];
-  const body = physics.createBody({ x: spawn.x, y: 0, z: spawn.z, radius: PLAYER.RADIUS, height: PLAYER.HEIGHT });
+  let body = physics.createBody({ x: spawn.x, y: 0, z: spawn.z, radius: PLAYER.RADIUS, height: PLAYER.HEIGHT });
 
   // ---- host: authoritative rules ----
   let rules = null;
@@ -69,14 +71,29 @@ export async function startGame() {
   }
   let snap = rules ? rules.snapshot() : null;
   net.on('snap', (m) => { if (!net.isHost) snap = m.s; });
-  net.on('restart', () => {
-    const sp = map.spawnPoints[myIndex % map.spawnPoints.length];
-    body.pos.set(sp.x, 0, sp.z); body.vel.set(0, 0, 0); body.stamina = 1;
-    bus.emit('game:restart', { seed: lobby.seed });
-  });
+  net.on('restart', (m) => rebuild(m.seed));
   net.onPeerLeave((id) => avatars.remove(id));
 
   const outletStates = new Map();
+
+  // every round gets a brand-new map: tear the old world down and build one from the new seed
+  let curSeed = lobby.seed;
+  function rebuild(seed) {
+    if (seed == null || seed === curSeed) return;
+    curSeed = seed; lobby.seed = seed;
+    const still = lobby.players.filter((p) => !snap || snap.players[p.id]);
+    enemies.reset(); map.dispose();
+    map = buildMap(scene, { seed });
+    physics = createPhysics(map);
+    enemies = createEnemyManager(scene, map, physics);
+    const sp = map.spawnPoints[myIndex % map.spawnPoints.length];
+    body = physics.createBody({ x: sp.x, y: 0, z: sp.z, radius: PLAYER.RADIUS, height: PLAYER.HEIGHT });
+    outletStates.clear(); wasAlive = true;
+    if (net.isHost) rules = createRules({ map, physics, enemies, lobbyPlayers: still, seed });
+    snap = rules ? rules.snapshot() : null;
+    bus.emit('game:restart', { seed });
+  }
+  let wasAlive = true;
   let stateAcc = 0, snapAcc = 0, time = 0, lastStep = null;
   const clock = new THREE.Clock();
 
@@ -107,7 +124,8 @@ export async function startGame() {
     }
     if (input.wasPressed('KeyF')) flashlightOn = !flashlightOn;
     if (input.wasPressed('Enter') && net.isHost && !playing) {
-      rules.reset(); net.broadcast({ t: 'restart', seed: lobby.seed }); net.send({ t: 'restart' });
+      const seed = (crypto.getRandomValues(new Uint32Array(1))[0] % 1e9) | 0;
+      net.broadcast({ t: 'restart', seed }); rebuild(seed);
     }
 
     // ---- network: send own state ----
@@ -168,6 +186,17 @@ export async function startGame() {
       moving: step.moving && !hide, sprinting: step.sprinting && !hide, flashlight: flashlightOn && !hide,
     });
 
+    // ---- jump scares ----
+    if (me && wasAlive && !me.alive && playing) { // just got caught: whoever is closest did it
+      let best = null, bd = Infinity;
+      for (const e of snap.enemies) { const d = Math.hypot(e.x - body.pos.x, e.z - body.pos.z); if (d < bd) { bd = d; best = e; } }
+      scares.caught(best && bd < 4 ? best.type : null);
+    }
+    wasAlive = !me || me.alive;
+    let dark = 1;
+    for (const p of map.panels) if (p.b > 0.5 && Math.abs(p.x - body.pos.x) < 6 && Math.abs(p.z - body.pos.z) < 6) { dark = 0.2; break; }
+    scares.update(dt, { playing, alive, hidden: !!hide, aggression: snap.aggression, dark });
+
     // ---- HUD ----
     const exitYaw = Math.atan2(-(map.exit.x - body.pos.x), -(map.exit.z - body.pos.z));
     hud.update({
@@ -194,7 +223,9 @@ export async function startGame() {
   }
 
   // exposed on window.__game for debugging / sessions' smoke tests
-  return { net, map, physics, scene, camera, body, input, rules, enemies, get snap() { return snap; }, get lastStep() { return lastStep; } };
+  return { net, scene, camera, input, scares, rebuild,
+    get map() { return map; }, get physics() { return physics; }, get body() { return body; }, get rules() { return rules; },
+    get enemies() { return enemies; }, get snap() { return snap; }, get lastStep() { return lastStep; } };
 }
 
 function promptFor(snap, localId, body, map) {

@@ -7,7 +7,7 @@ export const PLAYER = {
   HEIGHT: 1.75,
   EYE_HEIGHT: 1.6,
   REACH: 1.8,            // metres: pick up phone / revive / plug in
-  REVIVE_TIME: 3,        // seconds holding E
+  REVIVE_TIME: 2.5,      // seconds holding E
   SHOUT_COOLDOWN: 6,
   SHOUT_RADIUS: 22,
 };
@@ -24,7 +24,7 @@ export const PHONE = {
   // heat 0→1 over HEAT_UP seconds, cools in HEAT_DOWN after unplugging
   CHARGING_NOISE_RADIUS: [10, 45],   // metres at heat 0 → heat 1
   CHARGING_NOISE_RATE: [0.6, 3],     // noise pings per second
-  HEAT_UP: 28,
+  HEAT_UP: 38,
   HEAT_DOWN: 8,
 };
 
@@ -37,16 +37,15 @@ export const AGGRESSION = {
   // aggression = BASE + charge^CURVE * (1 - BASE), plus a bump while charging
   BASE: 0.12,
   CURVE: 1.4,
-  CHARGING_BONUS: 0.15,
+  CHARGING_BONUS: 0.1,
   // extra enemies spawn when charge crosses these thresholds
-  // enemy mix by headcount ≈ 50 % pillows, 35 % anime girls, 15 % blondes (a pillow spawn = a flock of 3)
-  // start: 3 pillows, 2 anime, 1 blonde · full battery: 6 pillows, 4 anime, 2 blondes (12 total)
-  START: ['blonde', 'anime', 'pillow', 'anime'],
+  // enemy mix by headcount ≈ 50 % pillows, 35 % anime girls, 15 % blondes (a pillow spawn = a pair)
+  // start: 2 pillows, 1 anime, 1 blonde · full battery: 4 pillows, 3 anime, 1 blonde (8 total)
+  START: ['pillow', 'anime', 'blonde'],
   SPAWN_AT: [
-    { charge: 0.40, type: 'anime' },
-    { charge: 0.60, type: 'pillow' },
-    { charge: 0.75, type: 'anime' },
-    { charge: 0.90, type: 'blonde' },
+    { charge: 0.45, type: 'anime' },
+    { charge: 0.65, type: 'pillow' },
+    { charge: 0.85, type: 'anime' },
   ],
 };
 

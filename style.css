@@ -57,3 +57,25 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
   radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.75) 95%); }
 #hud .noise { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); font-size: 12px;
   letter-spacing: 1px; text-shadow: 0 0 4px #000; display: none; }
+
+/* jump scares: the face (not the body) lands dead centre and fills the screen */
+#hud .jumpscare { position: absolute; inset: 0; overflow: hidden; z-index: 50; pointer-events: none; }
+#hud .jumpscare img { display: none; position: absolute; left: 50%; height: 900vh; top: -40vh; transform-origin: 50% 10%;
+  transform: translateX(-50%) scale(.5); filter: contrast(1.35) saturate(.7) brightness(.95); }
+#hud .jumpscare.anime img { height: 800vh; top: -50vh; transform-origin: 50% 12.5%; }
+#hud .jumpscare.pillow img { height: 160vh; top: -30vh; transform-origin: 50% 50%; }
+#hud .jumpscare .js-flash { display: none; position: absolute; inset: 0; background: #fff; opacity: 0; mix-blend-mode: difference; }
+#hud .jumpscare.on img, #hud .jumpscare.on .js-flash { display: block; }
+#hud .jumpscare .js-black { position: absolute; inset: 0; background: #000; opacity: 0; }
+#hud .jumpscare.big { background: #000; animation: js-shake .07s steps(2) infinite; }
+#hud .jumpscare.big img { animation: js-rush 1.25s cubic-bezier(.1,.9,.2,1) forwards; }
+#hud .jumpscare.big .js-flash { animation: js-strobe .12s steps(2) 5; }
+#hud .jumpscare.flash img { animation: js-glimpse .3s linear forwards; }
+@keyframes js-rush { 0% { transform: translateX(-50%) scale(.12) rotate(-4deg); filter: contrast(2) brightness(2); }
+  12% { transform: translateX(-50%) scale(.6) rotate(3deg); filter: contrast(1.6) brightness(1.1) hue-rotate(-20deg); }
+  40% { transform: translateX(-49%) scale(.72) rotate(-2deg); }
+  100% { transform: translateX(-50%) scale(1.05) rotate(1deg); filter: contrast(1.8) brightness(.4) sepia(.6) hue-rotate(-40deg); } }
+@keyframes js-glimpse { 0% { transform: translateX(-50%) scale(.45); opacity: 1; } 60% { opacity: 1; }
+  100% { transform: translateX(-50%) scale(.7); opacity: 0; } }
+@keyframes js-strobe { 0% { opacity: .9; } 100% { opacity: 0; } }
+@keyframes js-shake { 0% { transform: translate(-14px, 9px); } 100% { transform: translate(12px, -11px); } }

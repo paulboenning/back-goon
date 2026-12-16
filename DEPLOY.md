@@ -1,5 +1,35 @@
 # Putting Back Goon online
 
+## Short version (for us)
+
+**Live link:** https://paulboenning.github.io/back-goon/ (public GitHub repo `paulboenning/back-goon`,
+served by GitHub Pages). Tested 2026-12-16: Host, Join with the invite link, and Start all work on the live site.
+
+**Updating the online game** (after the game changes, and only when it works locally):
+ask Claude to "push the game update", or run this in the game folder yourself:
+```bash
+git add -A && git commit -m "update" && git push
+```
+About a minute later the new version is live. **Everyone has to refresh the page** after an
+update, because old and new versions can't play together.
+
+**Game night checklist**
+- **Who hosts:** the person with the best internet, ideally plugged in with a cable, on a laptop
+  or desktop (not a phone hotspot).
+- The host opens the link, types a name, clicks **Host game**, then **Copy link** and pastes it in
+  the group chat. Friends click it, or type the 4-letter code under **Join**. Max 5 players.
+- The host presses **Start game** once everyone is in the list. Nobody can join after that.
+- **Host: keep the game tab in front** the whole time. If the host switches tabs or minimises the
+  window, the game freezes for everyone. If the host closes the tab, the game is over for everyone.
+- Use Chrome, Edge or Firefox on a computer. Headphones are recommended.
+- **Friend can't connect?**
+  - "No game found": wrong code, or the host refreshed (that makes a new code). Copy the link again.
+  - "Could not connect to the host": their network blocks direct connections (common on phone
+    hotspots and some providers). Try different Wi-Fi, or let someone else host. If it keeps
+    happening, set up a free TURN relay (section 4, point 3 below).
+  - "Could not reach the matchmaking server": the free matchmaking service is down or blocked
+    (school or work networks). Wait a few minutes, or try from a home network.
+
 ## Networking choice: PeerJS (WebRTC), no server of our own
 
 The whole game is a static website. When someone clicks **Host game**, their browser
