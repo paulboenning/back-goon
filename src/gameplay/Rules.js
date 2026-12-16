@@ -1,13 +1,14 @@
 // HOST-ONLY game rules. Owns the authoritative state; clients only ever see snapshots.
 import * as THREE from 'three';
-import { PLAYER, PHONE, AGGRESSION, HIDE, HEALTH } from '../core/Constants.js';
+import { PLAYER, PHONE, AGGRESSION, HIDE, HEALTH, getDifficulty } from '../core/Constants.js';
 import { bus } from '../core/EventBus.js';
 import { makeRng } from '../core/rng.js';
 
 const _dir = new THREE.Vector3();
 const lerp = (r, t) => r[0] + (r[1] - r[0]) * t;
 
-export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
+export function createRules({ map, physics, enemies, lobbyPlayers, seed, difficulty }) {
+  const D = getDifficulty(difficulty);
   let s, phoneProp, noiseEvents, spawnedThresholds, time, lastMsgTime, noiseAcc, loudSaid;
 
   function reset() {
@@ -15,6 +16,7 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
     time = 0; lastMsgTime = 0; noiseAcc = 0; loudSaid = false;
     s = {
       phase: 'playing', charge: PHONE.START_CHARGE, aggression: AGGRESSION.BASE, exitOpen: false, heat: 0,
+      difficulty: D.key, regenDelay: D.regenDelay,
       phone: { holder: lobbyPlayers[0].id, x: 0, y: 0, z: 0, plugged: null },
       outlets: map.outlets.map((o) => ({ id: o.id, remaining: rng.range(PHONE.OUTLET_MIN, PHONE.OUTLET_MAX), state: 'available' })),
       players: {},
@@ -34,7 +36,7 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
     noiseEvents = [];
     spawnedThresholds = new Set();
     enemies.reset();
-    AGGRESSION.START.forEach((type, i) => {
+    D.start.forEach((type, i) => {
       const sp = map.enemySpawns[i % map.enemySpawns.length];
       enemies.spawn(type, sp.x, sp.z);
     });
@@ -120,7 +122,7 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
   }
 
   function update(dt) {
-    if (s.phase !== 'playing') { enemies.update(dt, { players: [], aggression: s.aggression, noiseEvents: [], time }); return; }
+    if (s.phase !== 'playing') { enemies.update(dt, { players: [], aggression: s.aggression, noiseEvents: [], time, speedMul: D.enemySpeed }); return; }
     time += dt;
     const h = holder();
 
@@ -129,10 +131,10 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
       const o = map.outlets[s.phone.plugged]; const os = s.outlets[o.id];
       if (!h || dist(o, h) > PHONE.CABLE_LENGTH) { unplug(); say('The cable got ripped out!'); }
       else {
-        const gain = Math.min(PHONE.CHARGE_RATE * dt, os.remaining, 1 - s.charge);
+        const gain = Math.min(PHONE.CHARGE_RATE * D.chargeRate * dt, os.remaining, 1 - s.charge);
         s.charge += gain; os.remaining -= gain;
         // the charger gets louder the longer it runs; every ping tells the enemies where it is
-        s.heat = Math.min(1, s.heat + dt / PHONE.HEAT_UP);
+        s.heat = Math.min(1, s.heat + dt / (PHONE.HEAT_UP * D.heatUp));
         noiseAcc += dt * lerp(PHONE.CHARGING_NOISE_RATE, s.heat);
         if (noiseAcc >= 1) { noiseAcc -= 1; noiseEvents.push({ x: o.x, z: o.z, radius: lerp(PHONE.CHARGING_NOISE_RADIUS, s.heat), ttl: 0.3 }); }
         if (s.heat > 0.55 && !loudSaid) { loudSaid = true; say('The charger is SCREAMING. They can hear it…'); }
@@ -150,9 +152,9 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
 
     // ---- aggression + escalation ----
     s.aggression = AGGRESSION.BASE + Math.pow(s.charge, AGGRESSION.CURVE) * (1 - AGGRESSION.BASE)
-      + (s.phone.plugged != null ? AGGRESSION.CHARGING_BONUS : 0);
-    s.aggression = Math.min(1, s.aggression);
-    AGGRESSION.SPAWN_AT.forEach((t, i) => {
+      + (s.phone.plugged != null ? AGGRESSION.CHARGING_BONUS : 0) + D.aggroAdd;
+    s.aggression = Math.max(0, Math.min(1, s.aggression));
+    D.spawnAt.forEach((t, i) => {
       if (s.charge >= t.charge && !spawnedThresholds.has(i)) {
         spawnedThresholds.add(i);
         const sp = map.enemySpawns[i % map.enemySpawns.length];
@@ -179,12 +181,12 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
       pl.invuln = Math.max(0, pl.invuln - dt);
       pl.hitCd = Math.max(0, pl.hitCd - dt);
       pl.sinceHit += dt;
-      if (pl.alive && pl.hp < 1 && pl.sinceHit >= HEALTH.REGEN_DELAY) pl.hp = Math.min(1, pl.hp + dt / HEALTH.REGEN_TIME);
+      if (pl.alive && pl.hp < 1 && D.regenDelay != null && pl.sinceHit >= D.regenDelay) pl.hp = Math.min(1, pl.hp + dt / HEALTH.REGEN_TIME);
       pl.hasPhone = s.phone.holder === id;
       if (pl.hidden != null) { pl.hiddenFor += dt; pl.noise = 0; }
       if (!pl.alive) {
         const medic = list.find(([oid, o]) => oid !== id && o.alive && o.interacting && dist(o, pl) < PLAYER.REACH);
-        pl.revive = medic ? pl.revive + dt / PLAYER.REVIVE_TIME : Math.max(0, pl.revive - dt);
+        pl.revive = medic ? pl.revive + dt / D.reviveTime : Math.max(0, pl.revive - dt);
         if (pl.revive >= 1) {
           pl.alive = true; pl.revive = 0; pl.invuln = 2.5; pl.hp = HEALTH.REVIVE_HP; pl.sinceHit = 0; pl.caughtBy = null;
           bus.emit('player:revived', { playerId: id }); say(`${medic[1].name} revived ${pl.name}!`);
@@ -197,7 +199,7 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
     noiseEvents = noiseEvents.filter((n) => n.ttl > 0);
     const ctxPlayers = list.map(([id, p]) => ({ id, x: p.x, z: p.z, yaw: p.yaw, alive: p.alive && p.invuln <= 0, hasPhone: p.hasPhone, noise: p.noise,
       hidden: p.hidden != null, hiddenFor: p.hiddenFor }));
-    const caught = enemies.update(dt, { players: ctxPlayers, aggression: s.aggression, noiseEvents, time });
+    const caught = enemies.update(dt, { players: ctxPlayers, aggression: s.aggression, noiseEvents, time, speedMul: D.enemySpeed });
     for (const id of new Set(caught)) {
       const pl = s.players[id]; if (!pl || !pl.alive || pl.invuln > 0) continue;
       const dragged = pl.hidden != null; if (dragged) unhide(pl);
@@ -209,7 +211,7 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed }) {
     for (const { playerId } of enemies.takeHits()) {
       const pl = s.players[playerId];
       if (!pl || !pl.alive || pl.invuln > 0 || pl.hitCd > 0 || pl.hidden != null) continue;
-      pl.hp = Math.max(0, pl.hp - HEALTH.PILLOW_DAMAGE); pl.hitCd = HEALTH.HIT_IFRAMES; pl.sinceHit = 0; pl.hits++;
+      pl.hp = Math.max(0, pl.hp - D.pillowDamage); pl.hitCd = HEALTH.HIT_IFRAMES; pl.sinceHit = 0; pl.hits++;
       if (pl.hp <= 0.01) {
         pl.hp = 0; pl.alive = false; pl.revive = 0; pl.interacting = false; pl.caughtBy = 'pillow';
         if (s.phone.holder === playerId) dropPhone(pl);

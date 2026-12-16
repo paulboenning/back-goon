@@ -1,6 +1,6 @@
 // Lobby screen (NET session): name, host / join / solo, live player list, host-only Start.
 // Also owns the "host left" and "X disconnected" notices shown during the game.
-import { MAX_PLAYERS, PLAYER_COLORS } from '../core/Constants.js';
+import { MAX_PLAYERS, PLAYER_COLORS, DIFFICULTY, DIFFICULTY_ORDER, DEFAULT_DIFFICULTY, getDifficulty } from '../core/Constants.js';
 import { normalizeRoomCode, cleanName } from '../net/Net.js';
 
 const css = document.createElement('link');
@@ -25,6 +25,24 @@ export function runLobby(net, container) {
     container.style.display = 'flex';
     const $ = (sel) => container.querySelector(sel);
     const savedName = () => localStorage.getItem('br_name') || '';
+    // difficulty: picked on the menu (solo / host) and in the room (host only); remembered between visits
+    let difficulty = DIFFICULTY[localStorage.getItem('br_difficulty')] ? localStorage.getItem('br_difficulty') : DEFAULT_DIFFICULTY;
+    const diffPicker = () => `
+          <label class="lobby-label">difficulty</label>
+          <div class="diff-row">${DIFFICULTY_ORDER.map((k) =>
+            `<button type="button" data-d="${k}" class="${k === difficulty ? 'on' : ''}">${DIFFICULTY[k].label}</button>`).join('')}</div>
+          <p class="diff-blurb ${difficulty}">${esc(DIFFICULTY[difficulty].blurb)}</p>`;
+    function wireDiffPicker() {
+      container.querySelectorAll('.diff-row button').forEach((b) => {
+        b.onclick = () => {
+          difficulty = b.dataset.d;
+          localStorage.setItem('br_difficulty', difficulty);
+          container.querySelectorAll('.diff-row button').forEach((x) => x.classList.toggle('on', x === b));
+          const bl = $('.diff-blurb'); bl.textContent = DIFFICULTY[difficulty].blurb; bl.className = `diff-blurb ${difficulty}`;
+          if (net.mode === 'host') net.setDifficulty(difficulty);
+        };
+      });
+    }
 
     // ---------- views ----------
     function showMenu(error = '', info = '') {
@@ -35,6 +53,7 @@ export function runLobby(net, container) {
           The fuller the battery, the angrier <i>they</i> get.</p>
           <label class="lobby-label" for="lobbyName">your name</label>
           <input id="lobbyName" maxlength="14" placeholder="your name" autocomplete="off" value="${esc(savedName())}">
+          ${diffPicker()}
           <div class="lobby-row">
             <button id="lobbyHost">Host game</button>
             <button id="lobbySolo" class="secondary">Play solo</button>
@@ -47,6 +66,7 @@ export function runLobby(net, container) {
           <p class="lobby-status ${error ? 'error' : ''}">${esc(error || info)}</p>
           <p class="lobby-help">${HELP}</p>
         </div>`;
+      wireDiffPicker();
       $('#lobbyHost').onclick = doHost;
       $('#lobbySolo').onclick = doSolo;
       $('#lobbyJoin').onclick = doJoin;
@@ -84,6 +104,7 @@ export function runLobby(net, container) {
             <button id="lobbyCopy" class="secondary">Copy link</button>
           </div>
           <ul class="player-list"></ul>
+          ${net.mode === 'host' ? diffPicker() : '<p class="diff-show"></p>'}
           <p class="lobby-status"></p>
           ${net.mode === 'host' ? '<button id="lobbyStart">Start game</button>' : ''}
           <button id="lobbyLeave" class="secondary">Leave</button>
@@ -97,7 +118,7 @@ export function runLobby(net, container) {
         setTimeout(() => { const b = $('#lobbyCopy'); if (b) b.textContent = 'Copy link'; }, 1500);
       };
       $('#lobbyLeave').onclick = async () => { await net.leave(); clearRoomFromUrl(); showMenu(); };
-      if (net.mode === 'host') $('#lobbyStart').onclick = doStart;
+      if (net.mode === 'host') { $('#lobbyStart').onclick = doStart; wireDiffPicker(); }
       renderPlayers(net.players);
     }
 
@@ -117,6 +138,11 @@ export function runLobby(net, container) {
         }
       }
       ul.innerHTML = html;
+      const ds = $('.diff-show');
+      if (ds) {
+        const d = getDifficulty(net.difficulty);
+        ds.innerHTML = `difficulty: <b class="${d.key}">${esc(d.label)}</b> <small>(the host picks)</small>`;
+      }
       const n = players.length;
       if (net.mode === 'host') {
         setStatus(n === 1 ? 'Send the code or link to your friends. You can also start alone.'
@@ -132,7 +158,7 @@ export function runLobby(net, container) {
       if (busy) return;
       const name = readName();
       setBusy(true, 'Opening a room…');
-      try { await net.host(name); showRoom(); }
+      try { await net.host(name); net.setDifficulty(difficulty); showRoom(); }
       catch (e) { console.error(e); showMenu(e.message || String(e)); }
       finally { busy = false; }
     }
@@ -153,6 +179,7 @@ export function runLobby(net, container) {
       const name = readName();
       net.leave();
       net.setName(name);
+      net.setDifficulty(difficulty);
       finish(net.start());
     }
 

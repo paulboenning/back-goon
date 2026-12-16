@@ -403,7 +403,7 @@ export function createEnemyManager(scene, map, physics) {
 
     update(dt, ctx) {
       clock += dt;
-      const players = ctx.players || [], a = clamp(ctx.aggression || 0, 0, 1);
+      const players = ctx.players || [], a = clamp(ctx.aggression || 0, 0, 1), speedMul = ctx.speedMul || 1; // speedMul: difficulty
       ctx = { ...ctx, aggression: a };
       const holder = players.find((p) => p.hasPhone && p.alive && !p.hidden) || null;
       const caught = [];
@@ -416,7 +416,7 @@ export function createEnemyManager(scene, map, physics) {
           if (e.state !== 'frozen') { e.pos.x += e.vel.x * dt; e.pos.z += e.vel.z * dt; physics.resolveCircle(e.pos, e.cfg.radius); }
           continue;
         }
-        steer(e, dt, speed);
+        steer(e, dt, speed * speedMul);
       }
 
       // separation so they don't merge into one blob

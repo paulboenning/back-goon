@@ -65,7 +65,7 @@ export async function startGame() {
   // ---- host: authoritative rules ----
   let rules = null;
   if (net.isHost) {
-    rules = createRules({ map, physics, enemies, lobbyPlayers: lobby.players, seed: lobby.seed });
+    rules = createRules({ map, physics, enemies, lobbyPlayers: lobby.players, seed: lobby.seed, difficulty: lobby.difficulty });
     net.on('state', (m, from) => rules.onState(from, m.p));
     net.on('act', (m, from) => rules.onAct(from, m));
     net.onPeerLeave((id) => { rules.removePlayer(id); avatars.remove(id); });
@@ -90,7 +90,7 @@ export async function startGame() {
     const sp = map.spawnPoints[myIndex % map.spawnPoints.length];
     body = physics.createBody({ x: sp.x, y: 0, z: sp.z, radius: PLAYER.RADIUS, height: PLAYER.HEIGHT });
     outletStates.clear(); wasAlive = true;
-    if (net.isHost) rules = createRules({ map, physics, enemies, lobbyPlayers: still, seed });
+    if (net.isHost) rules = createRules({ map, physics, enemies, lobbyPlayers: still, seed, difficulty: lobby.difficulty });
     snap = rules ? rules.snapshot() : null;
     bus.emit('game:restart', { seed });
   }
@@ -288,7 +288,8 @@ export async function startGame() {
       snap, localId, prompt: playing && alive ? promptFor(snap, localId, body, map) : '',
       stamina: body.stamina, locked: input.active, isHost: net.isHost, exitAngle: wrap(input.yaw - exitYaw),
       hiding: hide ? hide.kind : null, heat: snap.phone.plugged != null ? snap.heat || 0 : 0,
-      hp, hpRegen: me && me.alive && hp < 1 ? Math.min(1, (me.sinceHit || 0) / 30) : 0, danger,
+      hp, danger, regenDelay: snap.regenDelay === undefined ? 30 : snap.regenDelay,
+      hpRegen: me && me.alive && hp < 1 && snap.regenDelay !== null ? Math.min(1, (me.sinceHit || 0) / (snap.regenDelay ?? 30)) : 0,
       trackId, track, teammates: teammates(),
     });
 

@@ -14,6 +14,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
 #hud .battery .fill { height: 100%; background: #e8d36a; width: 5%; transition: width .2s; }
 #hud .battery .fill.charging { background: #7cf07c; }
 #hud .battery .holder { font-size: 13px; opacity: .85; }
+#hud .battery .diff { font-size: 10px; letter-spacing: 2px; opacity: .5; margin-top: 2px; }
+#hud .battery .diff.easy { color: #7cf07c; }
+#hud .battery .diff.hard { color: #ff9a4a; opacity: .7; }
+#hud .battery .diff.vergoont { color: #ff4a4a; opacity: .9; animation: diff-throb 1.2s infinite; }
+@keyframes diff-throb { 50% { opacity: .45; } }
 #hud .players { position: absolute; top: 18px; left: 18px; font-size: 13px; line-height: 1.6; text-shadow: 0 0 4px #000; }
 #hud .players .down { color: #ff5a5a; text-decoration: line-through; }
 #hud .stamina { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);

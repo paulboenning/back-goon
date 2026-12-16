@@ -60,6 +60,48 @@ export const HEALTH = {
   REVIVE_HP: 0.5,
 };
 
+// Difficulty presets (host picks one in the lobby; only the host's rules + enemy AI read them).
+// standard = the numbers above, unchanged. Multipliers are relative to standard.
+//   enemySpeed:  every enemy speed (walk, chase, lunge, dash)
+//   aggroAdd:    added to aggression (senses, speeds, creeping…), clamped to 0..1
+//   chargeRate:  battery charging speed
+//   heatUp:      how long the charger takes to get loud (smaller = louder sooner)
+//   pillowDamage / regenDelay (null = never heal) / reviveTime
+//   start / spawnAt: which enemies are there at the start and which arrive at which charge
+export const DIFFICULTY_ORDER = ['easy', 'standard', 'hard', 'vergoont'];
+export const DEFAULT_DIFFICULTY = 'standard';
+export const DIFFICULTY = {
+  easy: {
+    label: 'Easy', blurb: 'Slower enemies, faster charging, quick healing. The blonde shows up late.',
+    enemySpeed: 0.85, aggroAdd: -0.05, chargeRate: 1.3, heatUp: 1.4,
+    pillowDamage: 0.25, regenDelay: 15, reviveTime: 1.8,
+    start: ['pillow'],
+    spawnAt: [{ charge: 0.6, type: 'anime' }, { charge: 0.92, type: 'blonde' }],
+  },
+  standard: {
+    label: 'Standard', blurb: 'The game as it is meant to be played.',
+    enemySpeed: 1, aggroAdd: 0, chargeRate: 1, heatUp: 1,
+    pillowDamage: HEALTH.PILLOW_DAMAGE, regenDelay: HEALTH.REGEN_DELAY, reviveTime: PLAYER.REVIVE_TIME,
+    start: AGGRESSION.START, spawnAt: AGGRESSION.SPAWN_AT,
+  },
+  hard: {
+    label: 'Hard', blurb: 'Faster, angrier enemies that arrive early. Pillows hit twice as hard.',
+    enemySpeed: 1.1, aggroAdd: 0.08, chargeRate: 0.9, heatUp: 0.75,
+    pillowDamage: 0.5, regenDelay: 45, reviveTime: 3,
+    start: ['pillow'],
+    spawnAt: [{ charge: 0.3, type: 'anime' }, { charge: 0.65, type: 'blonde' }, { charge: 0.8, type: 'pillow' }],
+  },
+  vergoont: {
+    label: 'VERGOONT', blurb: 'Everything, early, fast and furious. Two blondes. No healing. Good luck.',
+    enemySpeed: 1.25, aggroAdd: 0.2, chargeRate: 0.8, heatUp: 0.5,
+    pillowDamage: 0.5, regenDelay: null, reviveTime: 4,
+    start: ['pillow', 'anime'],
+    spawnAt: [{ charge: 0.25, type: 'blonde' }, { charge: 0.5, type: 'pillow' }, { charge: 0.7, type: 'pillow' }, { charge: 0.85, type: 'blonde' }],
+  },
+};
+for (const k of DIFFICULTY_ORDER) DIFFICULTY[k].key = k;
+export const getDifficulty = (key) => DIFFICULTY[key] || DIFFICULTY[DEFAULT_DIFFICULTY];
+
 export const NET = {
   STATE_HZ: 20,
   SNAP_HZ: 15,

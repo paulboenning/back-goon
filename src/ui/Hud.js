@@ -1,5 +1,6 @@
 // In-game HUD: battery, team list (+ tracker picks), health, tracker device, prompts, messages, end screens.
 // opts.onTrack(playerId): a teammate was clicked in the sidebar
+import { getDifficulty } from '../core/Constants.js';
 const PLAYER_CSS = ['#e85d5d', '#5da8e8', '#7ce85d', '#e8c85d', '#c05de8'];
 export function createHud(root, { onTrack } = {}) {
   root.innerHTML = `
@@ -7,7 +8,7 @@ export function createHud(root, { onTrack } = {}) {
     <div class="hiding"></div>
     <div class="noise"></div>
     <div class="crosshair"></div>
-    <div class="battery"><div class="pct">5 %</div><div class="bar"><div class="fill"></div></div><div class="holder"></div></div>
+    <div class="battery"><div class="pct">5 %</div><div class="bar"><div class="fill"></div></div><div class="holder"></div><div class="diff"></div></div>
     <div class="exitArrow">▲ EXIT</div>
     <div class="players"></div>
     <div class="prompt"></div>
@@ -33,7 +34,7 @@ export function createHud(root, { onTrack } = {}) {
     prompt: $('.prompt'), msg: $('.msg'), stamina: $('.stamina div'), downed: $('.downed'),
     hiding: $('.hiding'), noise: $('.noise'), click: $('.clickToPlay'), end: $('.end'), endTitle: $('.end .title'), endSmall: $('.end small'), exitArrow: $('.exitArrow'),
     hpFill: $('.hpfill'), hpLabel: $('.hplabel'), health: $('.health'), hitflash: $('.hitflash'), danger: $('.danger'),
-    tracker: $('.tracker'), trNeedle: $('.tr-needle'), trName: $('.tr-name'), trDist: $('.tr-dist'), trLed: $('.tr-led'), trDial: $('.tr-dial'),
+    diff: $('.battery .diff'), tracker: $('.tracker'), trNeedle: $('.tr-needle'), trName: $('.tr-name'), trDist: $('.tr-dist'), trLed: $('.tr-led'), trDial: $('.tr-dial'),
   };
   el.players.addEventListener('mousedown', (e) => { // click a teammate to track them (when the mouse is free)
     const row = e.target.closest('[data-id]'); if (row && row.dataset.id) { onTrack?.(row.dataset.id); e.stopPropagation(); }
@@ -45,7 +46,7 @@ export function createHud(root, { onTrack } = {}) {
     hit() { el.hitflash.classList.remove('on'); void el.hitflash.offsetWidth; el.hitflash.classList.add('on'); },
 
     update({ snap, localId, prompt, stamina, locked, isHost, exitAngle, hiding = null, heat = 0,
-      hp = 1, hpRegen = 0, danger = null, trackId = null, track = null, teammates = [] }) {
+      hp = 1, hpRegen = 0, regenDelay = 30, danger = null, trackId = null, track = null, teammates = [] }) {
       const pct = Math.floor(snap.charge * 100);
       el.pct.textContent = `${pct} %`;
       el.fill.style.width = `${pct}%`;
@@ -75,7 +76,10 @@ export function createHud(root, { onTrack } = {}) {
       el.health.style.display = me0 && me0.alive && snap.phase === 'playing' ? 'block' : 'none';
       el.hpFill.style.width = `${Math.round(hp * 100)}%`;
       el.hpFill.className = `hpfill ${hp < 0.35 ? 'low' : ''}`;
-      el.hpLabel.textContent = hp >= 0.999 ? 'HEALTH' : hpRegen >= 1 ? 'HEALING…' : `HEALTH · heals in ${Math.ceil(30 * (1 - hpRegen))} s`;
+      el.hpLabel.textContent = hp >= 0.999 ? 'HEALTH' : regenDelay == null ? 'HEALTH · no healing'
+        : hpRegen >= 1 ? 'HEALING…' : `HEALTH · heals in ${Math.ceil(regenDelay * (1 - hpRegen))} s`;
+      const dk = snap.difficulty || 'standard';
+      if (el.diff.dataset.k !== dk) { el.diff.dataset.k = dk; el.diff.className = `diff ${dk}`; el.diff.textContent = getDifficulty(dk).label.toUpperCase(); }
       // the blonde is winding up / charging near you: red arrow towards her
       el.danger.style.display = danger != null && snap.phase === 'playing' ? 'block' : 'none';
       if (danger != null) el.danger.style.transform = `rotate(${danger}rad)`;
@@ -106,7 +110,7 @@ export function createHud(root, { onTrack } = {}) {
       if (snap.phase !== 'playing') {
         el.end.style.display = 'flex';
         el.endTitle.textContent = snap.phase === 'won' ? 'YOU ESCAPED' : 'THE BACKROOMS KEEP YOU';
-        el.endSmall.textContent = isHost ? 'press ENTER to play again' : 'waiting for the host to restart…';
+        el.endSmall.textContent = `${getDifficulty(snap.difficulty).label} · ` + (isHost ? 'press ENTER to play again' : 'waiting for the host to restart…');
       } else el.end.style.display = 'none';
     },
   };

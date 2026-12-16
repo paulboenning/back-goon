@@ -13,7 +13,7 @@
 // Internal messages start with '$' and never reach game handlers:
 //   client → host  {t:'$hello', id, name, proto}   {t:'$ping'}   {t:'$bye'}
 //   host → client  {t:'$welcome', hostId, code}    {t:'$reject', reason}
-//                  {t:'$lobby', players}           {t:'$start', players, seed}
+//                  {t:'$lobby', players, difficulty}  {t:'$start', players, seed, difficulty}
 //                  {t:'$left', id}                 {t:'$ping'}   {t:'$bye'}
 import { NET_CONFIG } from './config.js';
 import { MAX_PLAYERS } from '../core/Constants.js';
@@ -133,6 +133,7 @@ export async function createNet() {
     hostId: null,
     roomCode: null,
     players: [],          // lobby list [{id, name, colorIndex}], host first
+    difficulty: null,     // host's pick ('easy' | 'standard' | 'hard' | 'vergoont'), shown to clients in the lobby
     stats: { in: 0, out: 0 },
 
     // ---------- CONTRACT ----------
@@ -236,12 +237,15 @@ export async function createNet() {
       }
       started = true;
       const seed = (crypto.getRandomValues(new Uint32Array(1))[0] % 1e9) | 0;
-      const result = { players: net.players.map((p) => ({ ...p })), seed };
+      const result = { players: net.players.map((p) => ({ ...p })), seed, difficulty: net.difficulty };
       net.broadcast({ t: '$start', ...result });
       return result;
     },
 
     setName(name) { myName = cleanName(name); },
+
+    // Host only: change the difficulty; clients in the lobby see it change.
+    setDifficulty(d) { net.difficulty = d; if (net.mode === 'host') lobbyChanged(); },
 
     // Disconnect and return to offline mode. Safe to call any time.
     async leave() {
@@ -295,7 +299,7 @@ export async function createNet() {
   }
 
   function lobbyChanged() {
-    if (!started) net.broadcast({ t: '$lobby', players: net.players });
+    if (!started) net.broadcast({ t: '$lobby', players: net.players, difficulty: net.difficulty });
     emit('lobby', net.players);
   }
 
@@ -318,8 +322,9 @@ export async function createNet() {
     hostLastSeen = performance.now();
     switch (msg.t) {
       case '$ping': return;
-      case '$lobby': net.players = msg.players; emit('lobby', net.players); return;
-      case '$start': started = true; net.players = msg.players; emit('start', { players: msg.players, seed: msg.seed }); return;
+      case '$lobby': net.players = msg.players; net.difficulty = msg.difficulty || null; emit('lobby', net.players); return;
+      case '$start': started = true; net.players = msg.players;
+        emit('start', { players: msg.players, seed: msg.seed, difficulty: msg.difficulty }); return;
       case '$left': fireLeave(msg.id); return;
       case '$bye': onHostGone('left'); return;
       default: if (msg.t[0] !== '$') dispatch(msg, net.hostId);

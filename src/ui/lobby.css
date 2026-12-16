@@ -34,3 +34,20 @@
 .net-toast { position: fixed; top: 64px; right: 18px; z-index: 40; padding: 8px 14px; font: 14px "Courier New", monospace;
   color: #f3e9b5; background: rgba(0, 0, 0, .7); border: 1px solid #8a7f4a; opacity: 0; transition: opacity .4s; pointer-events: none; }
 .net-toast.show { opacity: 1; }
+
+/* difficulty picker */
+#lobby .diff-row { display: flex; gap: 6px; margin-top: 4px; }
+#lobby .diff-row button { flex: 1; padding: 8px 4px; font-size: 13px; background: transparent; color: #f3e9b5;
+  border: 1px solid #8a7f4a; font-weight: normal; }
+#lobby .diff-row button:hover { background: rgba(243, 233, 181, .08); }
+#lobby .diff-row button.on { background: #e8d36a; color: #14120a; border-color: #e8d36a; font-weight: bold; }
+#lobby .diff-row button.on[data-d="easy"] { background: #7cf07c; border-color: #7cf07c; }
+#lobby .diff-row button.on[data-d="hard"] { background: #ff9a4a; border-color: #ff9a4a; }
+#lobby .diff-row button[data-d="vergoont"] { color: #ff6a5a; border-color: #8a3a2a; letter-spacing: 1px; }
+#lobby .diff-row button.on[data-d="vergoont"] { background: #c41e1e; color: #fff; border-color: #ff4a4a;
+  text-shadow: 0 0 6px #000; animation: vergoont-shake .25s infinite; }
+#lobby .diff-blurb { font-size: 12px; opacity: .65; min-height: 2.6em; margin: 6px 0 12px; }
+#lobby .diff-blurb.vergoont { color: #ff7a6a; opacity: 1; }
+#lobby .diff-show { text-align: center; margin: 12px 0 0; font-size: 13px; }
+#lobby .diff-show b.vergoont { color: #ff4a4a; }
+@keyframes vergoont-shake { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(1px, -1px); } 75% { transform: translate(-1px, 1px); } }
