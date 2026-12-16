@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Physics test bench</title>
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
+  </script>
+  <style>
+    body { background: #111; color: #ddd; font: 13px/1.4 ui-monospace, monospace; margin: 16px; }
+    .pass { color: #7ce85d; } .fail { color: #e85d5d; } canvas { background: #000; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h3>PHYSICS test bench (headless checks + top-down throw trace)</h3>
+  <pre id="out"></pre>
+  <canvas id="cv" width="640" height="640"></canvas>
+  <script type="module" src="./physics-test.js"></script>
+</body>
+</html>

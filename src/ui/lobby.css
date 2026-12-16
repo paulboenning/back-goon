@@ -1,0 +1,36 @@
+/* Lobby + network notices (NET session). Builds on the #lobby rules in style.css. */
+#lobby .lobby-panel, .net-overlay .lobby-panel { box-shadow: 0 0 60px rgba(232, 211, 106, .12); }
+#lobby .lobby-label { display: block; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: .6; margin-top: 10px; }
+#lobby .lobby-row { display: flex; gap: 8px; }
+#lobby .lobby-row > * { flex: 1; }
+#lobby .lobby-row .code-input { flex: 1.3; text-transform: uppercase; letter-spacing: 4px; text-align: center; }
+#lobby button.secondary { background: transparent; color: #f3e9b5; border: 1px solid #8a7f4a; font-weight: normal; }
+#lobby button.secondary:hover { background: rgba(243, 233, 181, .08); }
+#lobby button:disabled { opacity: .45; cursor: wait; }
+#lobby .lobby-divider { display: flex; align-items: center; gap: 10px; margin: 16px 0 6px; font-size: 11px;
+  letter-spacing: 2px; text-transform: uppercase; opacity: .55; }
+#lobby .lobby-divider::before, #lobby .lobby-divider::after { content: ''; flex: 1; border-top: 1px dashed #8a7f4a; }
+#lobby .lobby-status { min-height: 1.5em; margin: 10px 0 4px; }
+#lobby .lobby-status.error { color: #ff7a6a; opacity: 1; }
+#lobby .lobby-help { font-size: 12px; opacity: .55; margin-bottom: 0; }
+#lobby .room-code-label { margin-top: 14px; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: .6; text-align: center; }
+#lobby .room-code { font-size: 54px; letter-spacing: 14px; text-align: center; padding-left: 14px; color: #e8d36a;
+  text-shadow: 0 0 18px rgba(232, 211, 106, .45); animation: lobby-flicker 6s infinite; }
+#lobby .invite input { font-size: 12px; flex: 2.2; }
+#lobby .player-list { list-style: none; padding: 0; margin: 14px 0 0; border-top: 1px solid rgba(243, 233, 181, .2); }
+#lobby .player-list li { padding: 7px 4px; border-bottom: 1px solid rgba(243, 233, 181, .12); display: flex; align-items: center; gap: 10px; }
+#lobby .player-list li small { opacity: .55; }
+#lobby .player-list li.empty { opacity: .3; font-style: italic; }
+#lobby .swatch { width: 12px; height: 12px; display: inline-block; border: 1px solid rgba(243, 233, 181, .5); }
+@keyframes lobby-flicker { 0%, 92%, 100% { opacity: 1; } 93% { opacity: .4; } 94% { opacity: 1; } 96% { opacity: .6; } }
+
+.net-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .8); color: #f3e9b5; font-family: "Courier New", ui-monospace, monospace; }
+.net-overlay .panel { width: min(460px, 92vw); padding: 28px; border: 1px solid #f3e9b5; background: rgba(20, 18, 10, .9); }
+.net-overlay h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: 2px; color: #ff7a6a; }
+.net-overlay p { opacity: .85; font-size: 14px; line-height: 1.5; }
+.net-overlay button { font: inherit; padding: 10px 12px; width: 100%; cursor: pointer; background: #e8d36a; color: #14120a;
+  border: none; font-weight: bold; }
+.net-toast { position: fixed; top: 64px; right: 18px; z-index: 40; padding: 8px 14px; font: 14px "Courier New", monospace;
+  color: #f3e9b5; background: rgba(0, 0, 0, .7); border: 1px solid #8a7f4a; opacity: 0; transition: opacity .4s; pointer-events: none; }
+.net-toast.show { opacity: 1; }

@@ -1,0 +1,59 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #f3e9b5;
+  font-family: "Courier New", ui-monospace, monospace; }
+#game-container { position: fixed; inset: 0; }
+#game-container canvas { display: block; }
+
+/* ---------- HUD (core) ---------- */
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#hud .vignette { position: absolute; inset: 0; transition: box-shadow .3s;
+  box-shadow: inset 0 0 160px 40px rgba(0,0,0,.85); }
+#hud .battery { position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+  text-align: center; text-shadow: 0 0 6px #000; }
+#hud .battery .bar { width: 240px; height: 18px; border: 2px solid #f3e9b5; padding: 2px; margin: 4px auto; }
+#hud .battery .fill { height: 100%; background: #e8d36a; width: 5%; transition: width .2s; }
+#hud .battery .fill.charging { background: #7cf07c; }
+#hud .battery .holder { font-size: 13px; opacity: .85; }
+#hud .players { position: absolute; top: 18px; left: 18px; font-size: 13px; line-height: 1.6; text-shadow: 0 0 4px #000; }
+#hud .players .down { color: #ff5a5a; text-decoration: line-through; }
+#hud .stamina { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+  width: 180px; height: 4px; background: rgba(255,255,255,.15); }
+#hud .stamina div { height: 100%; background: #f3e9b5; }
+#hud .prompt { position: absolute; top: 58%; left: 50%; transform: translateX(-50%);
+  font-size: 15px; text-shadow: 0 0 6px #000; white-space: nowrap; }
+#hud .crosshair { position: absolute; top: 50%; left: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
+  background: rgba(243,233,181,.6); border-radius: 50%; }
+#hud .msg { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); font-size: 16px;
+  text-shadow: 0 0 6px #000; transition: opacity .5s; }
+#hud .exitArrow { position: absolute; top: 74px; left: 50%; font-size: 26px; color: #7cf07c;
+  transform-origin: center; display: none; text-shadow: 0 0 8px #0f0; }
+#hud .end { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+  flex-direction: column; background: rgba(0,0,0,.75); font-size: 42px; pointer-events: auto; }
+#hud .end small { font-size: 16px; margin-top: 16px; opacity: .8; }
+#hud .downed { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+  background: rgba(120,0,0,.35); font-size: 28px; text-shadow: 0 0 8px #000; }
+#hud .clickToPlay { position: absolute; bottom: 40%; left: 50%; transform: translateX(-50%); font-size: 18px;
+  background: rgba(0,0,0,.6); padding: 10px 18px; border: 1px solid #f3e9b5; display: none; }
+
+/* ---------- Lobby (NET session may restyle) ---------- */
+#lobby { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 40%, #3a3410 0%, #0b0a04 70%); }
+#lobby .panel { width: min(460px, 92vw); padding: 28px; border: 1px solid #f3e9b5; background: rgba(0,0,0,.55); }
+#lobby h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: 2px; }
+#lobby p { opacity: .8; font-size: 14px; line-height: 1.5; }
+#lobby input, #lobby button { font: inherit; padding: 10px 12px; margin: 6px 0; width: 100%;
+  background: #14120a; color: #f3e9b5; border: 1px solid #8a7f4a; }
+#lobby button { cursor: pointer; background: #e8d36a; color: #14120a; border: none; font-weight: bold; }
+#lobby button:hover { background: #fff0a0; }
+
+/* hiding: looking out through vent slats / locker slits */
+#hud .hiding { position: absolute; inset: 0; display: none; }
+#hud .hiding.vent { display: block; background:
+  repeating-linear-gradient(180deg, rgba(0,0,0,.93) 0 26px, transparent 26px 44px),
+  radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,.9) 80%); }
+#hud .hiding.locker { display: block; background:
+  linear-gradient(180deg, rgba(0,0,0,.92) 0 16%, transparent 24% 76%, rgba(0,0,0,.92) 84%),
+  repeating-linear-gradient(180deg, rgba(0,0,0,.55) 0 5px, transparent 5px 46px),
+  radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.75) 95%); }
+#hud .noise { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); font-size: 12px;
+  letter-spacing: 1px; text-shadow: 0 0 4px #000; display: none; }

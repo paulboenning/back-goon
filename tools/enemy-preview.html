@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Enemy preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: "Courier New", monospace; color: #f3e9b5; }
+  .labels { position: fixed; bottom: 18px; left: 0; right: 0; display: flex; justify-content: space-around; font-size: 18px; text-shadow: 0 0 6px #000; }
+  .hint { position: fixed; top: 10px; left: 12px; font-size: 12px; opacity: .7; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div class="hint">enemy preview · ?spin=1 orbit the camera · ?side=1 side view · ?walk=1 walk cycle · ?state=chase|frozen|lunge · ?model=1 force procedural models</div>
+<div class="labels"><span>BLONDE</span><span>ANIME GIRL</span><span>PILLOWS</span></div>
+<script type="module">
+import * as THREE from 'three';
+import { BUILDERS, buildBlonde, buildAnime, buildPillow, setMaxAnisotropy, ENEMY_LAYER } from '../src/entities/enemyModels.js';
+
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a2410);
+scene.fog = new THREE.Fog(0x2a2410, 8, 22);
+setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 100);
+camera.layers.enable(ENEMY_LAYER); // enemies live on their own layer (the game draws it at full res)
+camera.position.set(0, 1.5, 6.2); camera.lookAt(0, 1.05, 0);
+
+// backrooms-ish backdrop
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 6), new THREE.MeshStandardMaterial({ color: 0xc9b458, roughness: 0.95 }));
+wall.position.set(0, 3, -3); scene.add(wall);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 20), new THREE.MeshStandardMaterial({ color: 0x7d6c34, roughness: 1 }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+scene.add(new THREE.AmbientLight(0xfff2b0, 0.9));
+const top = new THREE.PointLight(0xfff4c0, 40, 20, 1.6); top.position.set(0, 3.2, 1.5); scene.add(top);
+const flash = new THREE.SpotLight(0xfff6dd, 30, 20, 0.6, 0.5, 1.2); flash.position.copy(camera.position);
+flash.target.position.set(0, 1, 0); scene.add(flash, flash.target);
+
+const PROC = { blonde: buildBlonde, anime: buildAnime, pillow: buildPillow };
+const rigs = [];
+const place = (type, x, z, rotY, variant = 0) => {
+  const rig = q.get('model') ? PROC[type](variant) : BUILDERS[type](variant);
+  if (q.get('model')) rig.root.traverse((o) => o.layers.set(ENEMY_LAYER));
+  rig.root.position.set(x, 0, z); rig.root.rotation.y = rotY; scene.add(rig.root);
+  rig.v = { t: Math.random() * 5, dt: 0, speed: 0, phase: Math.random() * 6, state: q.get('state') || 'wander', yaw: rotY,
+            headYaw: 0, headPitch: 0, twitch: 0, camAng: 0, dcam: 6 };
+  rigs.push(rig);
+};
+place('blonde', -2.3, 0, 0.35);
+place('anime', 0, 0.3, 0);
+place('pillow', 2.1, 0.4, -0.4, 0);
+place('pillow', 2.7, -0.3, -0.7, 1);
+place('pillow', 1.8, -0.6, -0.2, 2);
+if (q.get('side')) rigs.forEach((r) => { r.root.rotation.y += Math.PI / 2; });
+
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+const clock = new THREE.Timer(); let ang = 0;
+renderer.setAnimationLoop((now) => {
+  clock.update(now); const dt = Math.min(clock.getDelta(), 0.1);
+  if (q.get('spin')) { ang += dt * 0.4; camera.position.set(Math.sin(ang) * 6.2, 1.5, Math.cos(ang) * 6.2); camera.lookAt(0, 1.05, 0); flash.position.copy(camera.position); }
+  for (const r of rigs) {
+    const v = r.v, p = r.root.position;
+    v.t += dt; v.dt = dt; v.yaw = r.root.rotation.y;
+    v.speed = q.get('walk') ? (r.root.children.length && v.state === 'lunge' ? 5 : 2.5) : 0;
+    v.phase += v.speed * dt * Math.PI / 0.7;
+    v.camAng = Math.atan2(camera.position.x - p.x, camera.position.z - p.z);
+    v.dcam = Math.hypot(camera.position.x - p.x, camera.position.z - p.z);
+    r.pose(v);
+  }
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
