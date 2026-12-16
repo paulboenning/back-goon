@@ -48,6 +48,9 @@ export const TUNING = {
   // the dash is locked on a straight line through where you stood + overshoot m, so you can see it and dodge it.
   // Between charges, closer than stalkDist she stops and stares (she can't grab you without a charge).
   BLONDE_CHARGE: { dist: 7.5, windup: 1.0, time: 1.9, mul: [1.6, 1.85], cd: [5, 3], overshoot: 4, stalkDist: 3.2 },
+  // battery at/over `from`: every blonde goes into a rage — screams and cackles non-stop, moves `speed` × faster,
+  // charges again sooner (cooldown × cdMul) and turns black-and-white with glowing red eyes (enemySprites.js)
+  BLONDE_RAGE: { from: 0.9, speed: 1.35, cdMul: 0.6 },
 };
 const R = (r, a) => r[0] + (r[1] - r[0]) * a;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -346,7 +349,7 @@ export function createEnemyManager(scene, map, physics) {
         }
         const see = los(e.pos.x, e.pos.z, prey.x, prey.z);
         if (e.chargeCd <= 0 && d < B.dist && see) {
-          e.windT = B.windup; e.chargeCd = R(B.cd, a) + B.windup + B.time;
+          e.windT = B.windup; e.chargeCd = R(B.cd, a) * (e.rage ? TUNING.BLONDE_RAGE.cdMul : 1) + B.windup + B.time;
           e.state = 'windup'; e.vel.multiplyScalar(0.3); face();
           return 0;
         }
@@ -404,19 +407,21 @@ export function createEnemyManager(scene, map, physics) {
     update(dt, ctx) {
       clock += dt;
       const players = ctx.players || [], a = clamp(ctx.aggression || 0, 0, 1), speedMul = ctx.speedMul || 1; // speedMul: difficulty
+      const rage = (ctx.charge || 0) >= TUNING.BLONDE_RAGE.from;
       ctx = { ...ctx, aggression: a };
       const holder = players.find((p) => p.hasPhone && p.alive && !p.hidden) || null;
       const caught = [];
       const all = [...list.values()];
 
       for (const e of all) {
+        if (e.type === 'blonde') e.rage = rage;
         const speed = think(e, dt, ctx, players, holder);
         if (e.state === 'gloat' || e.state === 'stalk' || e.state === 'windup' || (e.state === 'frozen' && speed === 0)) {
           e.vel.multiplyScalar(Math.max(0, 1 - dt * 8));
           if (e.state !== 'frozen') { e.pos.x += e.vel.x * dt; e.pos.z += e.vel.z * dt; physics.resolveCircle(e.pos, e.cfg.radius); }
           continue;
         }
-        steer(e, dt, speed * speedMul);
+        steer(e, dt, speed * speedMul * (e.rage ? TUNING.BLONDE_RAGE.speed : 1));
       }
 
       // separation so they don't merge into one blob
@@ -472,7 +477,11 @@ export function createEnemyManager(scene, map, physics) {
 
     getSnapshot() {
       const out = [];
-      for (const e of list.values()) out.push({ id: e.id, type: e.type, x: +e.pos.x.toFixed(2), z: +e.pos.z.toFixed(2), yaw: +e.yaw.toFixed(2), state: e.state });
+      for (const e of list.values()) {
+        const o = { id: e.id, type: e.type, x: +e.pos.x.toFixed(2), z: +e.pos.z.toFixed(2), yaw: +e.yaw.toFixed(2), state: e.state };
+        if (e.rage) o.rage = 1;
+        out.push(o);
+      }
       return out;
     },
 
@@ -486,6 +495,7 @@ export function createEnemyManager(scene, map, physics) {
         if (e && e.type !== s.type) { removeEnemy(e); e = null; }
         if (!e) { e = add(s.id, s.type, s.x, s.z); e.vis.yaw = s.yaw; }
         const last = e.net[e.net.length - 1];
+        e.rage = !!s.rage;
         if (last && last.x === s.x && last.z === s.z && last.yaw === s.yaw && now - last.t < 0.25) { e.state = s.state; continue; }
         e.net.push({ t: now, x: s.x, z: s.z, yaw: s.yaw });
         if (e.net.length > 5) e.net.shift();
@@ -527,7 +537,7 @@ export function createEnemyManager(scene, map, physics) {
         v.x = x; v.z = z;
         v.yaw = wrapA(v.yaw + wrapA(yaw - v.yaw) * (1 - Math.exp(-dt * 14)));
         if (e.state !== 'frozen') v.phase += v.speed * dt * Math.PI / e.cfg.stride;
-        v.t += dt; v.dt = dt; v.state = e.state;
+        v.t += dt; v.dt = dt; v.state = e.state; v.rage = !!e.rage;
 
         // head turns to look at you when you're near. Anime turns it further than a neck should.
         let dcam = 99, pan = 0;
@@ -577,6 +587,17 @@ export function createEnemyManager(scene, map, physics) {
           stingerCd = 6; sfx.stinger(0.3);
         }
         v.prevState = e.state;
+        // raging blonde: a shriek when it starts, then screaming and cackling over and over, heard from far away
+        if (e.type === 'blonde' && e.rage) {
+          if (!v.wasRage) { v.rageT = 0; if (dcam < 70) playAt(e, 'scream', 1.5, dcam * 0.4, pan, 70); }
+          v.rageT -= dt;
+          if (v.rageT <= 0) {
+            v.rageT = 1.3 + Math.random() * 1.8;
+            if (Math.random() < 0.5) playAt(e, 'scream', 1.2, dcam * 0.6, pan, 50);
+            else playAt(e, 'laugh', 1.3, dcam * 0.6, pan, 50, 1);
+          }
+        }
+        v.wasRage = e.type === 'blonde' && e.rage;
         v.sndT -= dt;
         if (v.sndT <= 0) {
           v.sndT = 7 + Math.random() * 10;

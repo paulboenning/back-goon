@@ -41,9 +41,42 @@ async function loadImage(url) {
   await img.decode();
   return img;
 }
+// Raging blonde (battery over 90 %): the same photo in black and white with glowing red eyes.
+// Eye centres + iris radius as fractions of the blonde.webp image (measured on the 2109×3817 original).
+const RAGE_EYES = { eyes: [[0.4656, 0.0812], [0.5344, 0.0804]], iris: 0.0081 };
+let rageUrl = null; // object URL of the rage picture (the jump scare uses it too)
+export const getRageImageUrl = () => rageUrl;
+function rageCanvas(img) {
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);
+  const id = cx.getImageData(0, 0, W, H), d = id.data;
+  for (let i = 0; i < d.length; i += 4) { // grayscale, a little harsher and colder
+    const l = Math.max(0, Math.min(255, (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] - 128) * 1.25 + 118));
+    d[i] = l * 0.97; d[i + 1] = l * 0.98; d[i + 2] = l;
+  }
+  cx.putImageData(id, 0, 0);
+  cx.globalCompositeOperation = 'source-atop'; // paint only where she is (keeps the cut-out alpha)
+  const r = RAGE_EYES.iris * W;
+  const blob = (x, y, rad, stops) => {
+    const g = cx.createRadialGradient(x, y, 0, x, y, rad);
+    for (const [o, c] of stops) g.addColorStop(o, c);
+    cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, rad, 0, Math.PI * 2); cx.fill();
+  };
+  for (const [fx, fy] of RAGE_EYES.eyes) {
+    const x = fx * W, y = fy * H;
+    blob(x, y, r * 3.2, [[0, 'rgba(0,0,0,0.45)'], [1, 'rgba(0,0,0,0)']]);                     // sunken sockets
+    blob(x, y, r * 2.6, [[0, 'rgba(255,0,0,0.55)'], [0.5, 'rgba(200,0,0,0.25)'], [1, 'rgba(160,0,0,0)']]); // glow
+    blob(x, y, r * 1.15, [[0, 'rgba(255,120,90,1)'], [0.3, 'rgba(255,20,10,1)'], [0.8, 'rgba(170,0,0,0.95)'], [1, 'rgba(120,0,0,0)']]); // iris
+    blob(x, y, r * 0.28, [[0, 'rgba(20,0,0,1)'], [1, 'rgba(60,0,0,0)']]);                     // pin-prick pupil
+  }
+  cv.toBlob((b) => { if (b) rageUrl = URL.createObjectURL(b); }, 'image/webp', 0.9);
+  return cv;
+}
+
 // crop to the visible (alpha) area so the figure stands exactly on the floor and fills its box
 function makeTex(img) {
-  const W = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, 512 / Math.max(W, H));
+  const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, k = Math.min(1, 512 / Math.max(W, H));
   const cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k));
   const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
   const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0, cw, ch);
@@ -67,9 +100,10 @@ function makeTex(img) {
 function loadSprite(type) {
   let s = sprites[type];
   if (s) return s;
-  s = sprites[type] = { front: null, back: null };
+  s = sprites[type] = { front: null, back: null, rage: null };
   loadImage(`${SPRITE_OPTIONS.base}${type}.${SPRITE_OPTIONS.ext}`).then((img) => {
     s.front = makeTex(img);
+    if (type === 'blonde') s.rage = makeTex(rageCanvas(img));
     if (SPRITE_OPTIONS.backs) loadImage(`${SPRITE_OPTIONS.base}${type}-back.${SPRITE_OPTIONS.ext}`).then((b) => { s.back = makeTex(b); }, () => {});
   }, () => { /* no image yet: keep the procedural model */ });
   return s;
@@ -106,12 +140,12 @@ function buildSpriteLayer(type, variant, s) {
     pose(v) {
       // front or (optional) back image, sized to its own aspect
       const rel = v.camAng == null ? 0 : wrapA(v.camAng - v.yaw);
-      const want = Math.abs(rel) > Math.PI / 2 && s.back ? s.back : s.front;
+      const want = Math.abs(rel) > Math.PI / 2 && s.back ? s.back : v.rage && s.rage ? s.rage : s.front;
       if (want !== showing) { showing = want; mat.map = want.tex; mat.needsUpdate = true; size = fit(type, variant, want.aspect); }
       bb.rotation.y = rel;
 
       const frozen = v.state === 'frozen';
-      const chase = v.state === 'chase' || v.state === 'lunge' || v.state === 'charge' || v.state === 'windup';
+      const chase = v.state === 'chase' || v.state === 'lunge' || v.state === 'charge' || v.state === 'windup' || !!v.rage; // rage: never stops shaking
       const w = frozen ? 0 : Math.min(1, v.speed / (type === 'blonde' ? 2.2 : type === 'anime' ? 3 : 2.5));
       // movement direction in the billboard's frame: x = across the screen, z = towards the camera
       const a = v.yaw - (v.camAng ?? v.yaw), lat = Math.sin(a), tow = Math.cos(a);
@@ -132,7 +166,7 @@ function buildSpriteLayer(type, variant, s) {
       // sharp, stuttering jitter while chasing (new random offset every few frames)
       j.t -= v.dt || 0.016;
       if (chase && j.t <= 0) {
-        const k = v.state === 'windup' ? 3 : v.state === 'lunge' || v.state === 'charge' ? 1.8 : 1; // windup: violent shaking
+        const k = (v.state === 'windup' ? 3 : v.state === 'lunge' || v.state === 'charge' ? 1.8 : 1) * (v.rage ? 1.6 : 1); // windup / rage: violent shaking
         j.x = (Math.random() - 0.5) * 0.05 * k; j.y = (Math.random() - 0.5) * 0.03 * k; j.r = (Math.random() - 0.5) * 0.07 * k;
         j.t = 0.03 + Math.random() * 0.06;
       } else if (!chase && j.t <= -0.1) { j.x = j.y = j.r = 0; }

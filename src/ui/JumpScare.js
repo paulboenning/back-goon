@@ -1,7 +1,8 @@
 // Jump scares (local, cosmetic): the high-res enemy photo slams into your face with a screech.
-// Only one kind now: caught('blonde') — she got you at the end of her charge. No random scares, nothing for
-// pillows or anime (Game.js only calls caught() for the blonde).
+// caught('blonde') — she got you at the end of her charge; caught('anime') — she got you.
+// No random scares, nothing for pillows (Game.js only calls caught() for the blonde and the anime girl).
 // Sound is synthesised WebAudio; AudioMute's wrapper silences it with everything else (M / ?mute=1).
+import { getRageImageUrl } from '../entities/enemySprites.js';
 const IMG = (t) => new URL(`../../assets/entities/enemies/${t}.webp`, import.meta.url).href;
 const TYPES = ['pillow', 'anime', 'blonde'];
 
@@ -42,15 +43,15 @@ export function createJumpScares(root) {
     boom.connect(bg); bg.connect(ctx.destination); boom.start(t); boom.stop(t + 0.7);
   }
 
-  function show(type, kind, dur) {
-    img.src = IMG(type);
+  function show(type, kind, dur, rage = false) {
+    img.src = (rage && getRageImageUrl()) || IMG(type); // raging blonde: black and white, red eyes
     el.className = `jumpscare on ${kind} ${type}`;
     clearTimeout(show.t); show.t = setTimeout(() => { el.className = 'jumpscare'; }, dur * 1000);
   }
 
   return {
     // she got you
-    caught(type = 'blonde') { arm(); show(type, 'big', 1.7); screech(1.1, 1.7); },
+    caught(type = 'blonde', { rage = false } = {}) { arm(); show(type, 'big', 1.7, rage); screech(1.1, 1.7); },
     // kept so the game loop doesn't need to change; random scares are gone
     update() {},
     // debugging: window.__game.scares.test()

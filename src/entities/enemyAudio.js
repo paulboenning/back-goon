@@ -235,6 +235,32 @@ export const sfx = {
     const v = osc('sawtooth', t, 0.9, f, 340, 190);
     const lfo = ctx.createOscillator(); lfo.frequency.value = 7; const lg = ctx.createGain(); lg.gain.value = 18; lfo.connect(lg); lg.connect(v.frequency); lfo.start(t); lfo.stop(t + 1);
   },
+  // raging blonde (battery over 90 %): a piercing, cracking human shriek that wavers and breaks
+  scream(vol = 1, pan = 0, muffled = false) {
+    if (!live() || vol < 0.01) return;
+    const t = ctx.currentTime, len = 1.1 + Math.random() * 0.5, o = out(vol * 0.8, pan, muffled);
+    o.gain.gain.setValueAtTime(0.0001, t); o.gain.gain.linearRampToValueAtTime(o.vol, t + 0.04);
+    o.gain.gain.setValueAtTime(o.vol, t + len * 0.6); o.gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    const sh = ctx.createWaveShaper(), cv = new Float32Array(512);
+    for (let i = 0; i < 512; i++) { const x = i / 256 - 1; cv[i] = Math.tanh(x * 5); }
+    sh.curve = cv;
+    const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 1300; f1.Q.value = 3;   // vowel "ee/aa"
+    const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 2900; f2.Q.value = 5;
+    sh.connect(f1); sh.connect(f2); f1.connect(o.gain); f2.connect(o.gain);
+    const g = ctx.createGain(); g.gain.value = 0.45; g.connect(sh);
+    const base = 520 + Math.random() * 160;
+    for (const [mul, det] of [[1, 0], [1.012, 9], [0.5, -6]]) {
+      const v = ctx.createOscillator(); v.type = 'sawtooth'; v.detune.value = det * 10;
+      v.frequency.setValueAtTime(base * mul * 0.8, t);
+      v.frequency.exponentialRampToValueAtTime(base * mul * 1.35, t + 0.18);                  // shoots up…
+      v.frequency.setValueAtTime(base * mul * 1.35, t + len * 0.55);
+      v.frequency.exponentialRampToValueAtTime(base * mul * 0.7, t + len);                    // …then cracks and falls
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 9 + Math.random() * 5;        // shaky, ragged throat
+      const lg = ctx.createGain(); lg.gain.value = base * mul * 0.06; lfo.connect(lg); lg.connect(v.frequency);
+      v.connect(g); v.start(t); v.stop(t + len + 0.05); lfo.start(t); lfo.stop(t + len + 0.05);
+    }
+    noise(t, len, o.gain, 'bandpass', 2400, 1.2);                                              // breath tearing through
+  },
   // the blonde launches her charge: a ragged, distorted bellow + rush of air
   roar(vol = 1, pan = 0, muffled = false) {
     if (!live() || vol < 0.01) return;

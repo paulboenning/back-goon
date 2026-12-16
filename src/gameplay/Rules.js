@@ -3,17 +3,18 @@ import * as THREE from 'three';
 import { PLAYER, PHONE, AGGRESSION, HIDE, HEALTH, getDifficulty } from '../core/Constants.js';
 import { bus } from '../core/EventBus.js';
 import { makeRng } from '../core/rng.js';
+import { TUNING as ENEMY_TUNING } from '../entities/Enemies.js';
 
 const _dir = new THREE.Vector3();
 const lerp = (r, t) => r[0] + (r[1] - r[0]) * t;
 
 export function createRules({ map, physics, enemies, lobbyPlayers, seed, difficulty }) {
   const D = getDifficulty(difficulty);
-  let s, phoneProp, noiseEvents, spawnedThresholds, time, lastMsgTime, noiseAcc, loudSaid;
+  let s, phoneProp, noiseEvents, spawnedThresholds, time, lastMsgTime, noiseAcc, loudSaid, rageSaid;
 
   function reset() {
     const rng = makeRng(seed ^ 0x5eed);
-    time = 0; lastMsgTime = 0; noiseAcc = 0; loudSaid = false;
+    time = 0; lastMsgTime = 0; noiseAcc = 0; loudSaid = false; rageSaid = false;
     s = {
       phase: 'playing', charge: PHONE.START_CHARGE, aggression: AGGRESSION.BASE, exitOpen: false, heat: 0,
       difficulty: D.key, regenDelay: D.regenDelay,
@@ -122,7 +123,7 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed, difficu
   }
 
   function update(dt) {
-    if (s.phase !== 'playing') { enemies.update(dt, { players: [], aggression: s.aggression, noiseEvents: [], time, speedMul: D.enemySpeed }); return; }
+    if (s.phase !== 'playing') { enemies.update(dt, { players: [], aggression: s.aggression, noiseEvents: [], time, speedMul: D.enemySpeed, charge: s.charge }); return; }
     time += dt;
     const h = holder();
 
@@ -162,6 +163,11 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed, difficu
       }
     });
 
+    // the blonde loses it above 90 % (Enemies.js BLONDE_RAGE): warn everyone once she's there
+    if (!rageSaid && s.charge >= ENEMY_TUNING.BLONDE_RAGE.from && [...enemies._list.values()].some((e) => e.type === 'blonde')) {
+      rageSaid = true; say('Something is SCREAMING. She is coming faster now. RUN.');
+    }
+
     // ---- phone prop ----
     if (!h) physics.stepProp(phoneProp, dt);
     // a flying phone kills pillows (only pillows): host-side, clients see them vanish via the snapshot
@@ -199,7 +205,7 @@ export function createRules({ map, physics, enemies, lobbyPlayers, seed, difficu
     noiseEvents = noiseEvents.filter((n) => n.ttl > 0);
     const ctxPlayers = list.map(([id, p]) => ({ id, x: p.x, z: p.z, yaw: p.yaw, alive: p.alive && p.invuln <= 0, hasPhone: p.hasPhone, noise: p.noise,
       hidden: p.hidden != null, hiddenFor: p.hiddenFor }));
-    const caught = enemies.update(dt, { players: ctxPlayers, aggression: s.aggression, noiseEvents, time, speedMul: D.enemySpeed });
+    const caught = enemies.update(dt, { players: ctxPlayers, aggression: s.aggression, noiseEvents, time, speedMul: D.enemySpeed, charge: s.charge });
     for (const id of new Set(caught)) {
       const pl = s.players[id]; if (!pl || !pl.alive || pl.invuln > 0) continue;
       const dragged = pl.hidden != null; if (dragged) unhide(pl);

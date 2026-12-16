@@ -42,12 +42,12 @@ export const AGGRESSION = {
   CURVE: 1.4,
   CHARGING_BONUS: 0.1,
   // extra enemies spawn when charge crosses these thresholds (a pillow spawn = a pair; pillows die to a thrown phone)
-  // start: 2 pillows · full battery: 2 pillows, 1 anime, 1 blonde (4 total, minus any pillows you killed)
-  // (was 4 at start / 8 at full battery). Arrivals pushed later (0.4→0.5, 0.75→0.85) = ~10 % less enemy time per round.
-  START: ['pillow'],
+  // start: 2 pillows + 1 anime · full battery: 4 pillows, 2 anime, 1 blonde (7 total, minus any pillows you killed)
+  START: ['pillow', 'anime'],
   SPAWN_AT: [
-    { charge: 0.5, type: 'anime' },
-    { charge: 0.85, type: 'blonde' },
+    { charge: 0.35, type: 'blonde' },
+    { charge: 0.6, type: 'pillow' },
+    { charge: 0.8, type: 'anime' },
   ],
 };
 
@@ -72,7 +72,7 @@ export const DIFFICULTY_ORDER = ['easy', 'standard', 'hard', 'vergoont'];
 export const DEFAULT_DIFFICULTY = 'standard';
 export const DIFFICULTY = {
   easy: {
-    label: 'Easy', blurb: 'Slower enemies, faster charging, quick healing. The blonde shows up late.',
+    label: 'Easy', blurb: 'Fewer, slower enemies, faster charging, quick healing. The blonde shows up late.',
     enemySpeed: 0.85, aggroAdd: -0.05, chargeRate: 1.3, heatUp: 1.4,
     pillowDamage: 0.25, regenDelay: 15, reviveTime: 1.8,
     start: ['pillow'],
@@ -85,18 +85,20 @@ export const DIFFICULTY = {
     start: AGGRESSION.START, spawnAt: AGGRESSION.SPAWN_AT,
   },
   hard: {
-    label: 'Hard', blurb: 'Faster, angrier enemies that arrive early. Pillows hit twice as hard.',
+    label: 'Hard', blurb: 'More, faster, angrier enemies that arrive early. Two blondes. Pillows hit harder.',
     enemySpeed: 1.1, aggroAdd: 0.08, chargeRate: 0.9, heatUp: 0.75,
     pillowDamage: 0.5, regenDelay: 45, reviveTime: 3,
-    start: ['pillow'],
-    spawnAt: [{ charge: 0.3, type: 'anime' }, { charge: 0.65, type: 'blonde' }, { charge: 0.8, type: 'pillow' }],
+    start: ['pillow', 'anime'],
+    spawnAt: [{ charge: 0.2, type: 'blonde' }, { charge: 0.4, type: 'pillow' }, { charge: 0.55, type: 'anime' },
+      { charge: 0.7, type: 'pillow' }, { charge: 0.85, type: 'blonde' }],
   },
   vergoont: {
-    label: 'VERGOONT', blurb: 'Everything, early, fast and furious. Two blondes. No healing. Good luck.',
+    label: 'VERGOONT', blurb: 'Everything from the very start, fast and furious. Three blondes. No healing. Good luck.',
     enemySpeed: 1.25, aggroAdd: 0.2, chargeRate: 0.8, heatUp: 0.5,
     pillowDamage: 0.5, regenDelay: null, reviveTime: 4,
-    start: ['pillow', 'anime'],
-    spawnAt: [{ charge: 0.25, type: 'blonde' }, { charge: 0.5, type: 'pillow' }, { charge: 0.7, type: 'pillow' }, { charge: 0.85, type: 'blonde' }],
+    start: ['pillow', 'anime', 'blonde'],
+    spawnAt: [{ charge: 0.2, type: 'pillow' }, { charge: 0.35, type: 'anime' }, { charge: 0.5, type: 'blonde' },
+      { charge: 0.6, type: 'pillow' }, { charge: 0.75, type: 'anime' }, { charge: 0.9, type: 'blonde' }],
   },
 };
 for (const k of DIFFICULTY_ORDER) DIFFICULTY[k].key = k;

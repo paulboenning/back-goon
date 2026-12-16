@@ -102,7 +102,7 @@ export async function startGame() {
     sfx.click(0.25); if (trackId) sfx.beep(1.2, 0.1);
   }
   const teammates = () => (snap ? Object.keys(snap.players).filter((id) => id !== localId) : []);
-  // ---- blonde kill: your view is yanked round to her charge, then the scare ----
+  // ---- blonde / anime kill: your view is yanked round to her, then the scare ----
   let killCam = null;
   // ---- sound bookkeeping (snapshots mutate in place on the host, so copy what we compare) ----
   let prevS = null, heartT = 0, lastHp = 1;
@@ -235,22 +235,26 @@ export async function startGame() {
       moving: step.moving && !hide, sprinting: step.sprinting && !hide, flashlight: flashlightOn && !hide,
     });
 
-    // ---- getting caught: only the blonde gets a jump scare, and you see her coming first ----
+    // ---- getting caught: the blonde and the anime girl get a jump scare (your view is yanked round to her first) ----
     if (me && wasAlive && !me.alive && playing) {
-      if (me.caughtBy === 'blonde') {
+      const who = me.caughtBy;
+      if (who === 'blonde' || who === 'anime') {
         let her = null, bd = Infinity;
-        for (const e of snap.enemies) if (e.type === 'blonde') { const d = Math.hypot(e.x - body.pos.x, e.z - body.pos.z); if (d < bd) { bd = d; her = e; } }
-        killCam = { t: 0, x: her ? her.x : body.pos.x, z: her ? her.z : body.pos.z - 1 };
-        sfx.roar(1.1);
-      } else sfx.downed(); // pillows / anime: just down, no scare
+        for (const e of snap.enemies) if (e.type === who) { const d = Math.hypot(e.x - body.pos.x, e.z - body.pos.z); if (d < bd) { bd = d; her = e; } }
+        // the blonde charged at you, so you get a beat to see her; the anime girl is already in your face
+        killCam = { t: 0, type: who, delay: who === 'blonde' ? 0.45 : 0.12, rage: !!(her && her.rage), x: her ? her.x : body.pos.x, z: her ? her.z : body.pos.z - 1 };
+        if (who === 'blonde') { sfx.roar(1.1); if (killCam.rage) sfx.scream(1.2); }
+      } else sfx.downed(); // pillows: just down, no scare
     }
     if (killCam) {
       killCam.t += dt;
       const want = Math.atan2(-(killCam.x - body.pos.x), -(killCam.z - body.pos.z));
       input.yaw += wrap(want - input.yaw) * Math.min(1, dt * 14);
       input.pitch += (0.05 - input.pitch) * Math.min(1, dt * 10);
-      if (killCam.t >= 0.45 && !killCam.done) { killCam.done = true; scares.caught('blonde'); sfx.laugh(1.4, 0, false, 1); }
-      if (killCam.t > 0.6) killCam = null;
+      if (killCam.t >= killCam.delay && !killCam.done) {
+        killCam.done = true; scares.caught(killCam.type, { rage: killCam.rage }); sfx.laugh(1.4, 0, false, killCam.type === 'blonde' ? 1 : 0);
+      }
+      if (killCam.t > killCam.delay + 0.15) killCam = null;
     }
     wasAlive = !me || me.alive;
     soundsFromSnap(snap, step);
